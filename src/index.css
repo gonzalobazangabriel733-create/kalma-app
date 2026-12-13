@@ -229,10 +229,10 @@ button {
   right: 0;
   background-color: var(--bg-surface);
   border-top: 1px solid var(--border-hairline);
-  padding: 8px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+  padding: 8px 6px calc(10px + env(safe-area-inset-bottom, 0px));
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 4px;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 2px;
   z-index: 20;
 }
 
@@ -247,12 +247,13 @@ button {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  padding: 6px 4px;
+  gap: 3px;
+  padding: 6px 2px;
   border-radius: var(--radius-sm);
   color: var(--ink-muted);
-  font-size: 0.72rem;
+  font-size: 0.67rem;
   font-weight: 500;
+  white-space: nowrap;
   transition: color 0.18s ease, background-color 0.18s ease;
 }
 
@@ -262,8 +263,8 @@ button {
 }
 
 .nav-icon-wrap {
-  width: 44px;
-  height: 28px;
+  width: 40px;
+  height: 27px;
   border-radius: var(--radius-pill);
   display: flex;
   align-items: center;
@@ -1006,4 +1007,114 @@ button {
   pointer-events: none;
   transition: transform 0.08s linear;
 }
+
+/* Monthly Calendar & Achievements */
+.cal-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+  margin-bottom: 6px;
+  text-align: center;
+  font-size: 0.69rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+}
+
+.cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 5px;
+}
+
+.cal-day-btn {
+  aspect-ratio: 1 / 1;
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font-size: 0.8rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  background-color: var(--bg-page);
+  border: 1px solid var(--border-hairline);
+  color: var(--ink-charcoal);
+  position: relative;
+  transition: transform 0.14s ease, border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.cal-day-btn:active {
+  transform: scale(0.94);
+}
+
+.cal-day-btn.level-1 {
+  background-color: var(--slate-tint);
+  border-color: var(--slate-border);
+  color: var(--ink-charcoal);
+}
+
+.cal-day-btn.level-2 {
+  background-color: var(--lichen-tint);
+  border-color: var(--lichen-border);
+  color: var(--lichen);
+  font-weight: 600;
+}
+
+.cal-day-btn.level-3 {
+  background-color: var(--lichen);
+  border-color: var(--lichen);
+  color: #FCFBF8;
+  font-weight: 600;
+}
+
+[data-theme='night'] .cal-day-btn.level-3 {
+  color: #0B0D10;
+}
+
+.cal-day-btn.is-today {
+  box-shadow: inset 0 0 0 1.5px var(--slate);
+}
+
+.cal-day-btn.selected {
+  border-color: var(--ink-charcoal);
+  box-shadow: 0 0 0 2px var(--slate);
+}
+
+.cal-day-btn.future {
+  opacity: 0.42;
+}
+
+.cal-spirit-dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background-color: var(--slate);
+}
+
+.cal-day-btn.level-3 .cal-spirit-dot {
+  background-color: #FCFBF8;
+}
+
+[data-theme='night'] .cal-day-btn.level-3 .cal-spirit-dot {
+  background-color: #0B0D10;
+}
+
+.achievement-card {
+  padding: 12px 13px;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-page);
+  border: 1px solid var(--border-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: border-color 0.2s ease, background-color 0.2s ease;
+}
+
+.achievement-card.unlocked {
+  background-color: var(--lichen-tint);
+  border-color: var(--lichen-border);
+}
+
 

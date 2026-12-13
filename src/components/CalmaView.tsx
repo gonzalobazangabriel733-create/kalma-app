@@ -3,6 +3,7 @@ import {
   Check,
   Lock,
   Pause,
+  Pencil,
   Play,
   Plus,
   RotateCcw,
@@ -10,6 +11,7 @@ import {
   Trash2,
   Unlock,
   Wind,
+  X,
 } from 'lucide-react';
 import type { DailyRecord, IfThenRule, ScrollTriggerKey } from '../types';
 import { SCROLL_TRIGGER_LABELS } from '../store';
@@ -23,7 +25,13 @@ interface CalmaViewProps {
   onRecordFocusMinutes: (minutes: number) => void;
   onRecordBlockedMinutes: (minutes: number) => void;
   onAddBlockedApp: (appName: string) => void;
+  onRemoveBlockedApp: (appName: string) => void;
   onAddIfThenRule: (ifTrigger: string, thenAction: string) => void;
+  onEditIfThenRule: (
+    ruleId: string,
+    ifTrigger: string,
+    thenAction: string
+  ) => void;
   onDeleteIfThenRule: (ruleId: string) => void;
 }
 
@@ -68,7 +76,9 @@ export const CalmaView: React.FC<CalmaViewProps> = ({
   onRecordFocusMinutes,
   onRecordBlockedMinutes,
   onAddBlockedApp,
+  onRemoveBlockedApp,
   onAddIfThenRule,
+  onEditIfThenRule,
   onDeleteIfThenRule,
 }) => {
   // Temporary App Blocker (Focus Black AMOLED) state
@@ -79,10 +89,11 @@ export const CalmaView: React.FC<CalmaViewProps> = ({
   const [lockActive, setLockActive] = useState(false);
   const [lockSecondsLeft, setLockSecondsLeft] = useState(30 * 60);
   const [showAddAppInput, setShowAddAppInput] = useState(false);
+  const [editAppsMode, setEditAppsMode] = useState(false);
   const [customAppName, setCustomAppName] = useState('');
   const [showSamsungTip, setShowSamsungTip] = useState(false);
 
-  // 4-second press-and-hold friction to unlock early
+  // 3.5-second press-and-hold friction to unlock early
   const [holdProgress, setHoldProgress] = useState(0);
   const holdTimerRef = useRef<number | null>(null);
   const wakeLockRef = useRef<WakeLockSentinel | null>(null);
@@ -96,10 +107,13 @@ export const CalmaView: React.FC<CalmaViewProps> = ({
     useState<ScrollTriggerKey>('inercia');
   const [impulseLoggedFeedback, setImpulseLoggedFeedback] = useState(false);
 
-  // If-Then rules form state
+  // If-Then rules form & inline edit state
   const [showAddRule, setShowAddRule] = useState(false);
   const [newIfTrigger, setNewIfTrigger] = useState('');
   const [newThenAction, setNewThenAction] = useState('');
+  const [editingRuleId, setEditingRuleId] = useState<string | null>(null);
+  const [editRuleIf, setEditRuleIf] = useState('');
+  const [editRuleThen, setEditRuleThen] = useState('');
 
   // Silent Focus Timer state
   const [selectedMinutes, setSelectedMinutes] = useState(20);
@@ -380,10 +394,21 @@ export const CalmaView: React.FC<CalmaViewProps> = ({
               <button
                 key={app}
                 type="button"
-                onClick={() => toggleAppSelection(app)}
-                className={`focus-chip ${isSel ? 'selected' : ''}`}
+                onClick={() => {
+                  if (editAppsMode && blockedApps.length > 1) {
+                    onRemoveBlockedApp(app);
+                    setSelectedApps((prev) => prev.filter((a) => a !== app));
+                  } else {
+                    toggleAppSelection(app);
+                  }
+                }}
+                className={`focus-chip ${isSel && !editAppsMode ? 'selected' : ''}`}
               >
-                {isSel ? <Lock size={12} /> : null}
+                {editAppsMode ? (
+                  <X size={12} color="#C59D86" />
+                ) : isSel ? (
+                  <Lock size={12} />
+                ) : null}
                 {app}
               </button>
             );
@@ -391,11 +416,30 @@ export const CalmaView: React.FC<CalmaViewProps> = ({
           <button
             id="btn-add-blocked-app"
             type="button"
-            onClick={() => setShowAddAppInput((v) => !v)}
+            onClick={() => {
+              setEditAppsMode(false);
+              setShowAddAppInput((v) => !v);
+            }}
             className="focus-chip"
           >
             <Plus size={12} />
             Otra
+          </button>
+          <button
+            id="btn-edit-blocked-apps"
+            type="button"
+            onClick={() => {
+              setShowAddAppInput(false);
+              setEditAppsMode((v) => !v);
+            }}
+            className="focus-chip"
+            style={{
+              borderColor: editAppsMode ? '#8DA3B8' : undefined,
+              color: editAppsMode ? '#F0EEE9' : undefined,
+            }}
+          >
+            <Pencil size={11} />
+            {editAppsMode ? 'Listo' : 'Editar'}
           </button>
         </div>
 
@@ -728,38 +772,129 @@ export const CalmaView: React.FC<CalmaViewProps> = ({
         )}
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-          {ifThenRules.map((rule) => (
-            <div
-              key={rule.id}
-              style={{
-                padding: '11px 12px',
-                borderRadius: 'var(--radius-sm)',
-                backgroundColor: 'var(--bg-page)',
-                border: '1px solid var(--border-hairline)',
-                display: 'flex',
-                alignItems: 'flex-start',
-                justifyContent: 'space-between',
-                gap: '8px',
-              }}
-            >
-              <div style={{ fontSize: '0.81rem', lineHeight: 1.45 }}>
-                <div style={{ color: 'var(--ink-secondary)' }}>
-                  <strong>Si:</strong> {rule.ifTrigger}
-                </div>
-                <div style={{ color: 'var(--ink-charcoal)', marginTop: '3px', fontWeight: 500 }}>
-                  <strong>→ Hago:</strong> {rule.thenAction}
-                </div>
-              </div>
-              <button
-                type="button"
-                aria-label="Eliminar regla"
-                onClick={() => onDeleteIfThenRule(rule.id)}
-                style={{ color: 'var(--ink-muted)', padding: '2px', flexShrink: 0 }}
+          {ifThenRules.map((rule) => {
+            const isEditing = editingRuleId === rule.id;
+            return (
+              <div
+                key={rule.id}
+                style={{
+                  padding: '11px 12px',
+                  borderRadius: 'var(--radius-sm)',
+                  backgroundColor: 'var(--bg-page)',
+                  border: '1px solid var(--border-hairline)',
+                }}
               >
-                <Trash2 size={14} />
-              </button>
-            </div>
-          ))}
+                {isEditing ? (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (!editRuleIf.trim() || !editRuleThen.trim()) return;
+                      onEditIfThenRule(
+                        rule.id,
+                        editRuleIf.trim(),
+                        editRuleThen.trim()
+                      );
+                      setEditingRuleId(null);
+                    }}
+                    style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}
+                  >
+                    <input
+                      id={`input-edit-rule-if-${rule.id}`}
+                      type="text"
+                      className="form-input"
+                      value={editRuleIf}
+                      onChange={(e) => setEditRuleIf(e.target.value)}
+                      placeholder="Si pasa esto..."
+                      required
+                      autoFocus
+                    />
+                    <input
+                      id={`input-edit-rule-then-${rule.id}`}
+                      type="text"
+                      className="form-input"
+                      value={editRuleThen}
+                      onChange={(e) => setEditRuleThen(e.target.value)}
+                      placeholder="Entonces hago..."
+                      required
+                    />
+                    <div style={{ display: 'flex', gap: '8px' }}>
+                      <button
+                        id={`btn-save-rule-${rule.id}`}
+                        type="submit"
+                        className="btn-primary"
+                        style={{ flex: 1, padding: '8px 12px' }}
+                      >
+                        Guardar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingRuleId(null)}
+                        className="btn-soft"
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'flex-start',
+                      justifyContent: 'space-between',
+                      gap: '8px',
+                    }}
+                  >
+                    <div style={{ fontSize: '0.81rem', lineHeight: 1.45 }}>
+                      <div style={{ color: 'var(--ink-secondary)' }}>
+                        <strong>Si:</strong> {rule.ifTrigger}
+                      </div>
+                      <div
+                        style={{
+                          color: 'var(--ink-charcoal)',
+                          marginTop: '3px',
+                          fontWeight: 500,
+                        }}
+                      >
+                        <strong>→ Hago:</strong> {rule.thenAction}
+                      </div>
+                    </div>
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '8px',
+                        flexShrink: 0,
+                      }}
+                    >
+                      <button
+                        id={`rule-edit-${rule.id}`}
+                        type="button"
+                        aria-label="Modificar regla"
+                        title="Modificar regla"
+                        onClick={() => {
+                          setEditingRuleId(rule.id);
+                          setEditRuleIf(rule.ifTrigger);
+                          setEditRuleThen(rule.thenAction);
+                        }}
+                        style={{ color: 'var(--ink-muted)', padding: '2px' }}
+                      >
+                        <Pencil size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Eliminar regla"
+                        title="Eliminar regla"
+                        onClick={() => onDeleteIfThenRule(rule.id)}
+                        style={{ color: 'var(--ink-muted)', padding: '2px' }}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       </section>
 

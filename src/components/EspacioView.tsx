@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Compass,
   Heart,
+  Pencil,
   Plus,
   Sparkles,
   Trash2,
@@ -23,8 +24,22 @@ interface EspacioViewProps {
   onAddPagesToBook: (bookId: string, pages: number) => void;
   onUpdateBookNotes: (bookId: string, notes: string) => void;
   onCreateBook: (title: string, author: string, totalPages: number) => void;
+  onEditBook: (
+    bookId: string,
+    updated: {
+      title: string;
+      author: string;
+      currentPage: number;
+      totalPages: number;
+    }
+  ) => void;
+  onDeleteBook: (bookId: string) => void;
   onSelectActiveBook: (bookId: string) => void;
   onAddPrayerNote: (type: PrayerNote['type'], text: string) => void;
+  onEditPrayerNote: (
+    prayerId: string,
+    updated: { type: PrayerNote['type']; text: string }
+  ) => void;
   onTogglePrayerAnswered: (prayerId: string) => void;
   onDeletePrayer: (prayerId: string) => void;
   onMarkSpiritualGoalDone: () => void;
@@ -38,8 +53,11 @@ export const EspacioView: React.FC<EspacioViewProps> = ({
   onAddPagesToBook,
   onUpdateBookNotes,
   onCreateBook,
+  onEditBook,
+  onDeleteBook,
   onSelectActiveBook,
   onAddPrayerNote,
+  onEditPrayerNote,
   onTogglePrayerAnswered,
   onDeletePrayer,
   onMarkSpiritualGoalDone,
@@ -61,11 +79,23 @@ export const EspacioView: React.FC<EspacioViewProps> = ({
   const [noteText, setNoteText] = useState('');
   const [showPlanGrid, setShowPlanGrid] = useState(false);
 
-  // Book form state
+  // Prayer inline edit state
+  const [editingPrayerId, setEditingPrayerId] = useState<string | null>(null);
+  const [editPrayerType, setEditPrayerType] =
+    useState<PrayerNote['type']>('oracion');
+  const [editPrayerText, setEditPrayerText] = useState('');
+
+  // Book form & edit modal state
   const [showNewBook, setShowNewBook] = useState(false);
   const [bookTitle, setBookTitle] = useState('');
   const [bookAuthor, setBookAuthor] = useState('');
   const [bookTotalPages, setBookTotalPages] = useState('240');
+
+  const [editingBook, setEditingBook] = useState<BookItem | null>(null);
+  const [editBookTitle, setEditBookTitle] = useState('');
+  const [editBookAuthor, setEditBookAuthor] = useState('');
+  const [editBookCurrentPage, setEditBookCurrentPage] = useState('0');
+  const [editBookTotalPages, setEditBookTotalPages] = useState('240');
 
   const passage = DEVOTIONAL_PASSAGES[passageIdx];
   const spiritualGoalDone = (todayRecord.goalValues['goal-dios'] ?? 0) >= 1;
@@ -453,100 +483,185 @@ export const EspacioView: React.FC<EspacioViewProps> = ({
                 gap: '10px',
               }}
             >
-              {state.prayers.map((item) => (
-                <div
-                  key={item.id}
-                  style={{
-                    padding: '12px',
-                    borderRadius: 'var(--radius-sm)',
-                    backgroundColor: item.answered
-                      ? 'var(--lichen-tint)'
-                      : 'var(--bg-page)',
-                    border: `1px solid ${
-                      item.answered
-                        ? 'var(--lichen-border)'
-                        : 'var(--border-hairline)'
-                    }`,
-                  }}
-                >
+              {state.prayers.map((item) => {
+                const isEditing = editingPrayerId === item.id;
+                return (
                   <div
+                    key={item.id}
                     style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      marginBottom: '6px',
-                    }}
-                  >
-                    <span
-                      className={`quiet-badge ${
+                      padding: '12px',
+                      borderRadius: 'var(--radius-sm)',
+                      backgroundColor: item.answered
+                        ? 'var(--lichen-tint)'
+                        : 'var(--bg-page)',
+                      border: `1px solid ${
                         item.answered
-                          ? 'lichen'
-                          : item.type === 'gratitud'
-                          ? 'lichen'
-                          : 'slate'
-                      }`}
-                    >
-                      {item.type === 'oracion'
-                        ? item.answered
-                          ? 'Oración respondida'
-                          : 'Oración activa'
-                        : item.type === 'gratitud'
-                        ? 'Gratitud'
-                        : 'Reflexión'}
-                    </span>
-                    <span
-                      style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}
-                    >
-                      {item.date}
-                    </span>
-                  </div>
-
-                  <p
-                    style={{
-                      margin: '0 0 8px',
-                      fontSize: '0.86rem',
-                      lineHeight: 1.45,
-                      color: 'var(--ink-charcoal)',
+                          ? 'var(--lichen-border)'
+                          : 'var(--border-hairline)'
+                      }`,
                     }}
                   >
-                    {item.text}
-                  </p>
-
-                  <div
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                    }}
-                  >
-                    {item.type === 'oracion' ? (
-                      <button
-                        type="button"
-                        onClick={() => onTogglePrayerAnswered(item.id)}
-                        style={{
-                          fontSize: '0.75rem',
-                          fontWeight: 600,
-                          color: item.answered
-                            ? 'var(--lichen)'
-                            : 'var(--slate)',
+                    {isEditing ? (
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          if (!editPrayerText.trim()) return;
+                          onEditPrayerNote(item.id, {
+                            type: editPrayerType,
+                            text: editPrayerText.trim(),
+                          });
+                          setEditingPrayerId(null);
                         }}
+                        style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}
                       >
-                        {item.answered ? '✓ Respondida' : 'Marcar como respondida'}
-                      </button>
+                        <div className="segmented-bar">
+                          {(
+                            [
+                              { key: 'oracion', label: 'Oración' },
+                              { key: 'gratitud', label: 'Gratitud' },
+                              { key: 'reflexion', label: 'Reflexión' },
+                            ] as const
+                          ).map((t) => (
+                            <button
+                              key={t.key}
+                              type="button"
+                              onClick={() => setEditPrayerType(t.key)}
+                              className={`segment-btn ${
+                                editPrayerType === t.key ? 'active' : ''
+                              }`}
+                              style={{ fontSize: '0.74rem' }}
+                            >
+                              {t.label}
+                            </button>
+                          ))}
+                        </div>
+                        <textarea
+                          id={`input-edit-prayer-${item.id}`}
+                          className="form-textarea"
+                          value={editPrayerText}
+                          onChange={(e) => setEditPrayerText(e.target.value)}
+                          autoFocus
+                        />
+                        <div style={{ display: 'flex', gap: '8px' }}>
+                          <button
+                            id={`btn-save-prayer-${item.id}`}
+                            type="submit"
+                            className="btn-primary"
+                            style={{ flex: 1, padding: '8px 12px' }}
+                          >
+                            Guardar cambios
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingPrayerId(null)}
+                            className="btn-soft"
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+                      </form>
                     ) : (
-                      <span />
+                      <>
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            marginBottom: '6px',
+                          }}
+                        >
+                          <span
+                            className={`quiet-badge ${
+                              item.answered
+                                ? 'lichen'
+                                : item.type === 'gratitud'
+                                ? 'lichen'
+                                : 'slate'
+                            }`}
+                          >
+                            {item.type === 'oracion'
+                              ? item.answered
+                                ? 'Oración respondida'
+                                : 'Oración activa'
+                              : item.type === 'gratitud'
+                              ? 'Gratitud'
+                              : 'Reflexión'}
+                          </span>
+                          <span
+                            style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}
+                          >
+                            {item.date}
+                          </span>
+                        </div>
+
+                        <p
+                          style={{
+                            margin: '0 0 8px',
+                            fontSize: '0.86rem',
+                            lineHeight: 1.45,
+                            color: 'var(--ink-charcoal)',
+                          }}
+                        >
+                          {item.text}
+                        </p>
+
+                        <div
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                          }}
+                        >
+                          {item.type === 'oracion' ? (
+                            <button
+                              type="button"
+                              onClick={() => onTogglePrayerAnswered(item.id)}
+                              style={{
+                                fontSize: '0.75rem',
+                                fontWeight: 600,
+                                color: item.answered
+                                  ? 'var(--lichen)'
+                                  : 'var(--slate)',
+                              }}
+                            >
+                              {item.answered
+                                ? '✓ Respondida'
+                                : 'Marcar como respondida'}
+                            </button>
+                          ) : (
+                            <span />
+                          )}
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                            <button
+                              id={`prayer-edit-${item.id}`}
+                              type="button"
+                              aria-label="Modificar nota"
+                              title="Modificar nota"
+                              onClick={() => {
+                                setEditingPrayerId(item.id);
+                                setEditPrayerType(item.type);
+                                setEditPrayerText(item.text);
+                              }}
+                              style={{ color: 'var(--ink-muted)' }}
+                            >
+                              <Pencil size={14} />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label="Borrar nota"
+                              title="Borrar nota"
+                              onClick={() => onDeletePrayer(item.id)}
+                              style={{ color: 'var(--ink-muted)' }}
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        </div>
+                      </>
                     )}
-                    <button
-                      type="button"
-                      aria-label="Borrar nota"
-                      onClick={() => onDeletePrayer(item.id)}
-                      style={{ color: 'var(--ink-muted)' }}
-                    >
-                      <Trash2 size={14} />
-                    </button>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </section>
         </>
@@ -555,19 +670,38 @@ export const EspacioView: React.FC<EspacioViewProps> = ({
           {/* Sección Hábito de Lectura */}
           {activeBook && (
             <section className="nordic-card" aria-label="Libro actual">
-              <div className="section-header">
+              <div className="section-header" style={{ alignItems: 'center' }}>
                 <span className="quiet-badge slate">Leyendo actualmente</span>
-                <span className="section-meta">
-                  {Math.min(
-                    100,
-                    Math.round(
-                      (activeBook.currentPage /
-                        Math.max(1, activeBook.totalPages)) *
-                        100
-                    )
-                  )}
-                  % completado
-                </span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <span className="section-meta">
+                    {Math.min(
+                      100,
+                      Math.round(
+                        (activeBook.currentPage /
+                          Math.max(1, activeBook.totalPages)) *
+                          100
+                      )
+                    )}
+                    %
+                  </span>
+                  <button
+                    id="btn-edit-active-book"
+                    type="button"
+                    aria-label="Modificar libro actual"
+                    title="Modificar título, autor o página"
+                    onClick={() => {
+                      setEditingBook(activeBook);
+                      setEditBookTitle(activeBook.title);
+                      setEditBookAuthor(activeBook.author);
+                      setEditBookCurrentPage(String(activeBook.currentPage));
+                      setEditBookTotalPages(String(activeBook.totalPages));
+                    }}
+                    className="icon-btn"
+                    style={{ width: '30px', height: '30px' }}
+                  >
+                    <Pencil size={13} />
+                  </button>
+                </div>
               </div>
 
               <h2
@@ -797,6 +931,143 @@ export const EspacioView: React.FC<EspacioViewProps> = ({
             </div>
           </section>
         </>
+      )}
+
+      {/* Modal para Modificar un Libro sin borrarlo */}
+      {editingBook && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="modal-edit-book-title"
+          onClick={() => setEditingBook(null)}
+        >
+          <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+              }}
+            >
+              <h3
+                id="modal-edit-book-title"
+                className="section-title"
+                style={{ fontSize: '1.06rem' }}
+              >
+                Modificar libro
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingBook(null)}
+                className="btn-soft"
+                style={{ padding: '6px 10px' }}
+              >
+                Cerrar
+              </button>
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!editBookTitle.trim()) return;
+                const total = Math.max(1, Number(editBookTotalPages) || 200);
+                const current = Math.max(
+                  0,
+                  Math.min(total, Number(editBookCurrentPage) || 0)
+                );
+                onEditBook(editingBook.id, {
+                  title: editBookTitle.trim(),
+                  author: editBookAuthor.trim() || 'Autor',
+                  currentPage: current,
+                  totalPages: total,
+                });
+                setEditingBook(null);
+              }}
+              style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}
+            >
+              <div className="form-field">
+                <label className="form-label" htmlFor="input-edit-book-title">
+                  Título del libro
+                </label>
+                <input
+                  id="input-edit-book-title"
+                  type="text"
+                  className="form-input"
+                  value={editBookTitle}
+                  onChange={(e) => setEditBookTitle(e.target.value)}
+                  required
+                />
+              </div>
+
+              <div className="form-field">
+                <label className="form-label" htmlFor="input-edit-book-author">
+                  Autor
+                </label>
+                <input
+                  id="input-edit-book-author"
+                  type="text"
+                  className="form-input"
+                  value={editBookAuthor}
+                  onChange={(e) => setEditBookAuthor(e.target.value)}
+                />
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                <div className="form-field">
+                  <label className="form-label" htmlFor="input-edit-book-current">
+                    Página actual
+                  </label>
+                  <input
+                    id="input-edit-book-current"
+                    type="number"
+                    min={0}
+                    className="form-input"
+                    value={editBookCurrentPage}
+                    onChange={(e) => setEditBookCurrentPage(e.target.value)}
+                  />
+                </div>
+                <div className="form-field">
+                  <label className="form-label" htmlFor="input-edit-book-total">
+                    Páginas totales
+                  </label>
+                  <input
+                    id="input-edit-book-total"
+                    type="number"
+                    min={1}
+                    className="form-input"
+                    value={editBookTotalPages}
+                    onChange={(e) => setEditBookTotalPages(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <button
+                  id="btn-save-edited-book"
+                  type="submit"
+                  className="btn-primary"
+                  style={{ flex: 1 }}
+                >
+                  Guardar cambios
+                </button>
+                {state.books.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onDeleteBook(editingBook.id);
+                      setEditingBook(null);
+                    }}
+                    className="btn-soft"
+                    style={{ color: 'var(--clay)' }}
+                  >
+                    Eliminar
+                  </button>
+                )}
+              </div>
+            </form>
+          </div>
+        </div>
       )}
     </>
   );

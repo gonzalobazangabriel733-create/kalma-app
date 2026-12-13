@@ -4,6 +4,7 @@ import {
   Check,
   Flame,
   Moon,
+  Pencil,
   Plus,
   ShieldAlert,
   ShieldCheck,
@@ -51,6 +52,10 @@ interface HoyViewProps {
     period: RoutinePeriod,
     title: string,
     durationHint: string
+  ) => void;
+  onEditRoutineStep: (
+    stepId: string,
+    updated: { title: string; durationHint?: string; period: RoutinePeriod }
   ) => void;
   onDeleteRoutineStep: (stepId: string) => void;
   onUpdateIntention: (text: string) => void;
@@ -114,6 +119,7 @@ export const HoyView: React.FC<HoyViewProps> = ({
   onToggleRoutine,
   onReorderPeriodRoutines,
   onAddRoutineStep,
+  onEditRoutineStep,
   onDeleteRoutineStep,
   onUpdateIntention,
   onQuickGoalDelta,
@@ -131,6 +137,10 @@ export const HoyView: React.FC<HoyViewProps> = ({
   const [newStepTitle, setNewStepTitle] = useState('');
   const [newStepDuration, setNewStepDuration] = useState('10 min');
   const [editRoutineMode, setEditRoutineMode] = useState(false);
+  const [editingStep, setEditingStep] = useState<RoutineStep | null>(null);
+  const [editStepTitle, setEditStepTitle] = useState('');
+  const [editStepDuration, setEditStepDuration] = useState('');
+  const [editStepPeriod, setEditStepPeriod] = useState<RoutinePeriod>('manana');
   const [draggingId, setDraggingId] = useState<string | null>(null);
 
   // Night Closure state (auto-open in evening >= 20h if not yet completed)
@@ -334,15 +344,35 @@ export const HoyView: React.FC<HoyViewProps> = ({
         </button>
 
         {editRoutineMode && (
-          <button
-            type="button"
-            aria-label={`Eliminar ${step.title}`}
-            onClick={() => onDeleteRoutineStep(step.id)}
-            className="icon-btn"
-            style={{ width: '30px', height: '30px', flexShrink: 0 }}
-          >
-            <Trash2 size={13} />
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
+            <button
+              id={`routine-edit-${step.id}`}
+              type="button"
+              aria-label={`Modificar ${step.title}`}
+              title="Modificar paso"
+              onClick={() => {
+                setEditingStep(step);
+                setEditStepTitle(step.title);
+                setEditStepDuration(step.durationHint ?? '');
+                setEditStepPeriod(step.period);
+              }}
+              className="icon-btn"
+              style={{ width: '30px', height: '30px' }}
+            >
+              <Pencil size={13} />
+            </button>
+            <button
+              id={`routine-delete-${step.id}`}
+              type="button"
+              aria-label={`Eliminar ${step.title}`}
+              title="Eliminar paso"
+              onClick={() => onDeleteRoutineStep(step.id)}
+              className="icon-btn"
+              style={{ width: '30px', height: '30px' }}
+            >
+              <Trash2 size={13} />
+            </button>
+          </div>
         )}
 
         <button
@@ -508,10 +538,10 @@ export const HoyView: React.FC<HoyViewProps> = ({
             style={{
               fontSize: '0.76rem',
               fontWeight: 600,
-              color: 'var(--ink-muted)',
+              color: editRoutineMode ? 'var(--slate)' : 'var(--ink-muted)',
             }}
           >
-            {editRoutineMode ? 'Listo' : 'Quitar pasos'}
+            {editRoutineMode ? 'Listo' : 'Editar pasos'}
           </button>
         </div>
 
@@ -1030,6 +1060,114 @@ export const HoyView: React.FC<HoyViewProps> = ({
           })}
         </div>
       </section>
+
+      {/* Modal para Modificar un Paso de Rutina sin borrarlo */}
+      {editingStep && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="modal-edit-routine-title"
+          onClick={() => setEditingStep(null)}
+        >
+          <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+              }}
+            >
+              <h3
+                id="modal-edit-routine-title"
+                className="section-title"
+                style={{ fontSize: '1.06rem' }}
+              >
+                Modificar paso de rutina
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingStep(null)}
+                className="btn-soft"
+                style={{ padding: '6px 10px' }}
+              >
+                Cerrar
+              </button>
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!editStepTitle.trim()) return;
+                onEditRoutineStep(editingStep.id, {
+                  title: editStepTitle.trim(),
+                  durationHint: editStepDuration.trim() || undefined,
+                  period: editStepPeriod,
+                });
+                setActivePeriod(editStepPeriod);
+                setEditingStep(null);
+              }}
+              style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}
+            >
+              <div className="form-field">
+                <label className="form-label" htmlFor="input-edit-routine-title">
+                  Nombre del paso
+                </label>
+                <input
+                  id="input-edit-routine-title"
+                  type="text"
+                  className="form-input"
+                  value={editStepTitle}
+                  onChange={(e) => setEditStepTitle(e.target.value)}
+                  required
+                  autoFocus
+                />
+              </div>
+
+              <div className="form-field">
+                <label className="form-label" htmlFor="input-edit-routine-duration">
+                  Duración estimada (opcional)
+                </label>
+                <input
+                  id="input-edit-routine-duration"
+                  type="text"
+                  className="form-input"
+                  placeholder="Ej: 15 min"
+                  value={editStepDuration}
+                  onChange={(e) => setEditStepDuration(e.target.value)}
+                />
+              </div>
+
+              <div className="form-field">
+                <span className="form-label">Bloque del día</span>
+                <div className="segmented-bar">
+                  {(['manana', 'tarde', 'noche'] as RoutinePeriod[]).map((p) => (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => setEditStepPeriod(p)}
+                      className={`segment-btn ${
+                        editStepPeriod === p ? 'active' : ''
+                      }`}
+                    >
+                      {PERIOD_INFO[p].icon}
+                      {PERIOD_INFO[p].label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <button
+                id="btn-save-edited-routine"
+                type="submit"
+                className="btn-primary"
+              >
+                Guardar cambios
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
     </>
   );
 };

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   BookOpen,
+  Calendar,
   Compass,
   Moon,
   SlidersHorizontal,
@@ -30,6 +31,7 @@ import {
 import { usePedometer } from './hooks/usePedometer';
 import { HoyView } from './components/HoyView';
 import { MetasView } from './components/MetasView';
+import { CalendarioView } from './components/CalendarioView';
 import { EspacioView } from './components/EspacioView';
 import { CalmaView } from './components/CalmaView';
 import { WeeklySummaryModal } from './components/WeeklySummaryModal';
@@ -50,6 +52,7 @@ function formatSpanishHeaderDate(): string {
 const TAB_TITLES: Record<TabKey, string> = {
   hoy: 'Kalma',
   metas: 'Mis Metas',
+  calendario: 'Calendario y Logros',
   espacio: 'Espacio Interior',
   calma: 'Calma y Foco',
 };
@@ -281,6 +284,25 @@ export const App: React.FC = () => {
     }));
   };
 
+  const handleEditRoutineStep = (
+    stepId: string,
+    updated: { title: string; durationHint?: string; period: RoutinePeriod }
+  ) => {
+    setState((prev) => ({
+      ...prev,
+      routines: prev.routines.map((r) =>
+        r.id === stepId
+          ? {
+              ...r,
+              title: updated.title,
+              durationHint: updated.durationHint,
+              period: updated.period,
+            }
+          : r
+      ),
+    }));
+  };
+
   const handleDeleteRoutineStep = (stepId: string) => {
     setState((prev) => ({
       ...prev,
@@ -331,7 +353,7 @@ export const App: React.FC = () => {
 
       return {
         ...prev,
-        theme: 'night', // Switch automatically into Focus Black AMOLED for restful night
+        theme: 'night',
         prayers: nextPrayers,
         days: {
           ...prev.days,
@@ -391,6 +413,24 @@ export const App: React.FC = () => {
       ...prev,
       goals: [...prev.goals, newGoal],
     }));
+  };
+
+  const handleEditGoal = (
+    goalId: string,
+    updated: Omit<Goal, 'id' | 'createdAt'>
+  ) => {
+    setState((prev) => {
+      const isStepGoal = goalId === STEP_GOAL_ID || updated.unit === 'pasos';
+      return {
+        ...prev,
+        stepGoal: isStepGoal
+          ? Math.max(500, updated.targetValue)
+          : prev.stepGoal,
+        goals: prev.goals.map((g) =>
+          g.id === goalId ? { ...g, ...updated } : g
+        ),
+      };
+    });
   };
 
   const handleDeleteGoal = (goalId: string) => {
@@ -465,6 +505,45 @@ export const App: React.FC = () => {
     }));
   };
 
+  const handleEditBook = (
+    bookId: string,
+    updated: {
+      title: string;
+      author: string;
+      currentPage: number;
+      totalPages: number;
+    }
+  ) => {
+    setState((prev) => ({
+      ...prev,
+      books: prev.books.map((b) =>
+        b.id === bookId
+          ? {
+              ...b,
+              title: updated.title,
+              author: updated.author,
+              currentPage: updated.currentPage,
+              totalPages: updated.totalPages,
+              completed: updated.currentPage >= updated.totalPages,
+            }
+          : b
+      ),
+    }));
+  };
+
+  const handleDeleteBook = (bookId: string) => {
+    setState((prev) => {
+      const remaining = prev.books.filter((b) => b.id !== bookId);
+      const nextActive =
+        prev.activeBookId === bookId ? remaining[0]?.id ?? null : prev.activeBookId;
+      return {
+        ...prev,
+        books: remaining,
+        activeBookId: nextActive,
+      };
+    });
+  };
+
   const handleSelectActiveBook = (bookId: string) => {
     setState((prev) => ({ ...prev, activeBookId: bookId }));
   };
@@ -480,6 +559,20 @@ export const App: React.FC = () => {
     setState((prev) => ({
       ...prev,
       prayers: [note, ...prev.prayers],
+    }));
+  };
+
+  const handleEditPrayerNote = (
+    prayerId: string,
+    updated: { type: PrayerNote['type']; text: string }
+  ) => {
+    setState((prev) => ({
+      ...prev,
+      prayers: prev.prayers.map((p) =>
+        p.id === prayerId
+          ? { ...p, type: updated.type, text: updated.text }
+          : p
+      ),
     }));
   };
 
@@ -539,7 +632,6 @@ export const App: React.FC = () => {
         ? currentList.filter((n) => n !== stepNumber)
         : [...currentList, stepNumber].sort((a, b) => a - b);
 
-      // When completing a Bible plan chapter, also credit today's spiritual goal
       const rec = ensureDayRecord(prev, todayISO);
       const nextGoalValues = { ...rec.goalValues };
       if (!exists) {
@@ -641,6 +733,13 @@ export const App: React.FC = () => {
     });
   };
 
+  const handleRemoveBlockedApp = (appName: string) => {
+    setState((prev) => ({
+      ...prev,
+      blockedApps: prev.blockedApps.filter((a) => a !== appName),
+    }));
+  };
+
   const handleAddIfThenRule = (ifTrigger: string, thenAction: string) => {
     const rule: IfThenRule = {
       id: `rule-${Date.now()}`,
@@ -650,6 +749,19 @@ export const App: React.FC = () => {
     setState((prev) => ({
       ...prev,
       ifThenRules: [rule, ...prev.ifThenRules],
+    }));
+  };
+
+  const handleEditIfThenRule = (
+    ruleId: string,
+    ifTrigger: string,
+    thenAction: string
+  ) => {
+    setState((prev) => ({
+      ...prev,
+      ifThenRules: prev.ifThenRules.map((r) =>
+        r.id === ruleId ? { ...r, ifTrigger, thenAction } : r
+      ),
     }));
   };
 
@@ -768,6 +880,7 @@ export const App: React.FC = () => {
               onToggleRoutine={handleToggleRoutine}
               onReorderPeriodRoutines={handleReorderPeriodRoutines}
               onAddRoutineStep={handleAddRoutineStep}
+              onEditRoutineStep={handleEditRoutineStep}
               onDeleteRoutineStep={handleDeleteRoutineStep}
               onUpdateIntention={handleUpdateIntention}
               onQuickGoalDelta={handleUpdateGoalValue}
@@ -784,9 +897,12 @@ export const App: React.FC = () => {
               todayRecord={todayRecord}
               onUpdateGoalValue={handleUpdateGoalValue}
               onCreateGoal={handleCreateGoal}
+              onEditGoal={handleEditGoal}
               onDeleteGoal={handleDeleteGoal}
             />
           )}
+
+          {activeTab === 'calendario' && <CalendarioView state={state} />}
 
           {activeTab === 'espacio' && (
             <EspacioView
@@ -795,8 +911,11 @@ export const App: React.FC = () => {
               onAddPagesToBook={handleAddPagesToBook}
               onUpdateBookNotes={handleUpdateBookNotes}
               onCreateBook={handleCreateBook}
+              onEditBook={handleEditBook}
+              onDeleteBook={handleDeleteBook}
               onSelectActiveBook={handleSelectActiveBook}
               onAddPrayerNote={handleAddPrayerNote}
+              onEditPrayerNote={handleEditPrayerNote}
               onTogglePrayerAnswered={handleTogglePrayerAnswered}
               onDeletePrayer={handleDeletePrayer}
               onMarkSpiritualGoalDone={handleMarkSpiritualGoalDone}
@@ -815,7 +934,9 @@ export const App: React.FC = () => {
               onRecordFocusMinutes={handleRecordFocusMinutes}
               onRecordBlockedMinutes={handleRecordBlockedMinutes}
               onAddBlockedApp={handleAddBlockedApp}
+              onRemoveBlockedApp={handleRemoveBlockedApp}
               onAddIfThenRule={handleAddIfThenRule}
+              onEditIfThenRule={handleEditIfThenRule}
               onDeleteIfThenRule={handleDeleteIfThenRule}
             />
           )}
@@ -829,7 +950,7 @@ export const App: React.FC = () => {
             className={`nav-tab ${activeTab === 'hoy' ? 'active' : ''}`}
           >
             <span className="nav-icon-wrap">
-              <Compass size={19} strokeWidth={activeTab === 'hoy' ? 2.3 : 1.9} />
+              <Compass size={18} strokeWidth={activeTab === 'hoy' ? 2.3 : 1.9} />
             </span>
             <span>Hoy</span>
           </button>
@@ -841,9 +962,24 @@ export const App: React.FC = () => {
             className={`nav-tab ${activeTab === 'metas' ? 'active' : ''}`}
           >
             <span className="nav-icon-wrap">
-              <Target size={19} strokeWidth={activeTab === 'metas' ? 2.3 : 1.9} />
+              <Target size={18} strokeWidth={activeTab === 'metas' ? 2.3 : 1.9} />
             </span>
             <span>Metas</span>
+          </button>
+
+          <button
+            id="nav-tab-calendario"
+            type="button"
+            onClick={() => handleTabSwitch('calendario')}
+            className={`nav-tab ${activeTab === 'calendario' ? 'active' : ''}`}
+          >
+            <span className="nav-icon-wrap">
+              <Calendar
+                size={18}
+                strokeWidth={activeTab === 'calendario' ? 2.3 : 1.9}
+              />
+            </span>
+            <span>Calendario</span>
           </button>
 
           <button
@@ -854,7 +990,7 @@ export const App: React.FC = () => {
           >
             <span className="nav-icon-wrap">
               <BookOpen
-                size={19}
+                size={18}
                 strokeWidth={activeTab === 'espacio' ? 2.3 : 1.9}
               />
             </span>
@@ -868,7 +1004,7 @@ export const App: React.FC = () => {
             className={`nav-tab ${activeTab === 'calma' ? 'active' : ''}`}
           >
             <span className="nav-icon-wrap">
-              <Wind size={19} strokeWidth={activeTab === 'calma' ? 2.3 : 1.9} />
+              <Wind size={18} strokeWidth={activeTab === 'calma' ? 2.3 : 1.9} />
             </span>
             <span>Calma</span>
           </button>

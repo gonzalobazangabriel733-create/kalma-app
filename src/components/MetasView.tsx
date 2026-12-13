@@ -1,6 +1,12 @@
 import React, { useState } from 'react';
-import { Check, Plus, Sparkles, Trash2 } from 'lucide-react';
-import type { DailyRecord, Goal, GoalCategory, GoalKind, KalmaState } from '../types';
+import { Check, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react';
+import type {
+  DailyRecord,
+  Goal,
+  GoalCategory,
+  GoalKind,
+  KalmaState,
+} from '../types';
 import {
   CATEGORY_LABELS,
   GOAL_TEMPLATES,
@@ -14,6 +20,7 @@ interface MetasViewProps {
   todayRecord: DailyRecord;
   onUpdateGoalValue: (goalId: string, delta: number) => void;
   onCreateGoal: (goal: Omit<Goal, 'id' | 'createdAt'>) => void;
+  onEditGoal: (goalId: string, updated: Omit<Goal, 'id' | 'createdAt'>) => void;
   onDeleteGoal: (goalId: string) => void;
 }
 
@@ -33,12 +40,16 @@ export const MetasView: React.FC<MetasViewProps> = ({
   todayRecord,
   onUpdateGoalValue,
   onCreateGoal,
+  onEditGoal,
   onDeleteGoal,
 }) => {
-  const [selectedCategory, setSelectedCategory] = useState<'todas' | GoalCategory>('todas');
-  const [showNewModal, setShowNewModal] = useState(false);
+  const [selectedCategory, setSelectedCategory] = useState<'todas' | GoalCategory>(
+    'todas'
+  );
+  const [showGoalModal, setShowGoalModal] = useState(false);
+  const [editingGoalId, setEditingGoalId] = useState<string | null>(null);
 
-  // Form state for creating custom goal
+  // Form state for creating or editing a goal
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<GoalCategory>('salud');
   const [kind, setKind] = useState<GoalKind>('target');
@@ -53,6 +64,30 @@ export const MetasView: React.FC<MetasViewProps> = ({
     selectedCategory === 'todas'
       ? activeGoals
       : activeGoals.filter((g) => g.category === selectedCategory);
+
+  const openNewGoalModal = () => {
+    setEditingGoalId(null);
+    setTitle('');
+    setCategory('salud');
+    setKind('target');
+    setTargetValue('30');
+    setUnit('min');
+    setStepIncrement('10');
+    setWhy('');
+    setShowGoalModal(true);
+  };
+
+  const openEditGoalModal = (goal: Goal) => {
+    setEditingGoalId(goal.id);
+    setTitle(goal.title);
+    setCategory(goal.category);
+    setKind(goal.kind);
+    setTargetValue(String(goal.targetValue));
+    setUnit(goal.unit);
+    setStepIncrement(String(goal.stepIncrement));
+    setWhy(goal.why ?? '');
+    setShowGoalModal(true);
+  };
 
   const applyTemplate = (tpl: GoalTemplate) => {
     setTitle(tpl.title);
@@ -71,13 +106,13 @@ export const MetasView: React.FC<MetasViewProps> = ({
       setUnit('vez');
       setStepIncrement('1');
     } else if (nextKind === 'limit') {
-      setTargetValue('45');
-      setUnit('min');
-      setStepIncrement('10');
+      if (unit === 'vez') setUnit('min');
+      if (Number(targetValue) <= 1) setTargetValue('45');
+      if (Number(stepIncrement) <= 1) setStepIncrement('10');
     } else {
-      setTargetValue('30');
-      setUnit('min');
-      setStepIncrement('10');
+      if (unit === 'vez') setUnit('min');
+      if (Number(targetValue) <= 1) setTargetValue('30');
+      if (Number(stepIncrement) <= 1) setStepIncrement('10');
     }
   };
 
@@ -87,7 +122,7 @@ export const MetasView: React.FC<MetasViewProps> = ({
     const parsedTarget = Math.max(1, Number(targetValue) || 1);
     const parsedStep = Math.max(1, Number(stepIncrement) || 1);
 
-    onCreateGoal({
+    const payload: Omit<Goal, 'id' | 'createdAt'> = {
       title: title.trim(),
       category,
       kind,
@@ -95,11 +130,18 @@ export const MetasView: React.FC<MetasViewProps> = ({
       unit: kind === 'check' ? 'vez' : unit.trim() || 'min',
       stepIncrement: kind === 'check' ? 1 : parsedStep,
       why: why.trim() || undefined,
-    });
+    };
 
+    if (editingGoalId) {
+      onEditGoal(editingGoalId, payload);
+    } else {
+      onCreateGoal(payload);
+    }
+
+    setEditingGoalId(null);
     setTitle('');
     setWhy('');
-    setShowNewModal(false);
+    setShowGoalModal(false);
   };
 
   return (
@@ -125,13 +167,13 @@ export const MetasView: React.FC<MetasViewProps> = ({
                 color: 'var(--ink-secondary)',
               }}
             >
-              Hábitos diarios, objetivos de progreso o límites saludables.
+              Podés sumar nuevas o tocar el lápiz para modificar cualquier meta.
             </p>
           </div>
           <button
             id="btn-open-new-goal"
             type="button"
-            onClick={() => setShowNewModal(true)}
+            onClick={openNewGoalModal}
             className="btn-primary"
             style={{ flexShrink: 0 }}
           >
@@ -140,7 +182,7 @@ export const MetasView: React.FC<MetasViewProps> = ({
           </button>
         </div>
 
-        {/* Sugerencia rápida de expansión (ej. Ejercicio) */}
+        {/* Sugerencia rápida de expansión */}
         <div
           style={{
             marginTop: '14px',
@@ -184,7 +226,11 @@ export const MetasView: React.FC<MetasViewProps> = ({
                     })
                   }
                   className="btn-soft"
-                  style={{ whiteSpace: 'nowrap', fontSize: '0.76rem', padding: '6px 11px' }}
+                  style={{
+                    whiteSpace: 'nowrap',
+                    fontSize: '0.76rem',
+                    padding: '6px 11px',
+                  }}
                 >
                   + {tpl.title}
                 </button>
@@ -220,7 +266,10 @@ export const MetasView: React.FC<MetasViewProps> = ({
               ? val >= 1
                 ? 100
                 : 0
-              : Math.min(100, Math.round((val / Math.max(1, goal.targetValue)) * 100));
+              : Math.min(
+                  100,
+                  Math.round((val / Math.max(1, goal.targetValue)) * 100)
+                );
 
           return (
             <article key={goal.id} className="nordic-card">
@@ -232,7 +281,7 @@ export const MetasView: React.FC<MetasViewProps> = ({
                   gap: '10px',
                 }}
               >
-                <div>
+                <div style={{ minWidth: 0 }}>
                   <span
                     className={`quiet-badge ${
                       overLimit ? 'clay' : metToday ? 'lichen' : 'slate'
@@ -254,15 +303,29 @@ export const MetasView: React.FC<MetasViewProps> = ({
                   </h3>
                 </div>
 
-                <button
-                  type="button"
-                  aria-label={`Eliminar meta ${goal.title}`}
-                  onClick={() => onDeleteGoal(goal.id)}
-                  className="icon-btn"
-                  style={{ width: '32px', height: '32px', flexShrink: 0 }}
-                >
-                  <Trash2 size={14} />
-                </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+                  <button
+                    id={`goal-edit-${goal.id}`}
+                    type="button"
+                    aria-label={`Modificar meta ${goal.title}`}
+                    title="Modificar meta"
+                    onClick={() => openEditGoalModal(goal)}
+                    className="icon-btn"
+                    style={{ width: '32px', height: '32px' }}
+                  >
+                    <Pencil size={13} />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Eliminar meta ${goal.title}`}
+                    title="Eliminar meta"
+                    onClick={() => onDeleteGoal(goal.id)}
+                    className="icon-btn"
+                    style={{ width: '32px', height: '32px' }}
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
               </div>
 
               {goal.why && (
@@ -289,20 +352,31 @@ export const MetasView: React.FC<MetasViewProps> = ({
                   marginBottom: '10px',
                 }}
               >
-                <div className="tabular" style={{ fontSize: '0.86rem', fontWeight: 600 }}>
+                <div
+                  className="tabular"
+                  style={{ fontSize: '0.86rem', fontWeight: 600 }}
+                >
                   {goal.kind === 'check' ? (
-                    <span style={{ color: val >= 1 ? 'var(--lichen)' : 'var(--ink-muted)' }}>
+                    <span
+                      style={{
+                        color: val >= 1 ? 'var(--lichen)' : 'var(--ink-muted)',
+                      }}
+                    >
                       {val >= 1 ? 'Cumplida hoy' : 'Sin marcar hoy'}
                     </span>
                   ) : goal.kind === 'limit' ? (
-                    <span style={{ color: overLimit ? 'var(--clay)' : 'var(--ink-charcoal)' }}>
+                    <span
+                      style={{
+                        color: overLimit ? 'var(--clay)' : 'var(--ink-charcoal)',
+                      }}
+                    >
                       {val.toLocaleString('es-AR')} {goal.unit} usados de{' '}
                       {goal.targetValue.toLocaleString('es-AR')} {goal.unit} máx.
                     </span>
                   ) : (
                     <span>
-                      {val.toLocaleString('es-AR')} / {goal.targetValue.toLocaleString('es-AR')}{' '}
-                      {goal.unit}
+                      {val.toLocaleString('es-AR')} /{' '}
+                      {goal.targetValue.toLocaleString('es-AR')} {goal.unit}
                     </span>
                   )}
                 </div>
@@ -345,14 +419,18 @@ export const MetasView: React.FC<MetasViewProps> = ({
                 <div className="progress-track" style={{ marginBottom: '12px' }}>
                   <div
                     className={`progress-fill ${
-                      overLimit ? 'warn' : metToday && goal.kind === 'target' ? 'done' : ''
+                      overLimit
+                        ? 'warn'
+                        : metToday && goal.kind === 'target'
+                        ? 'done'
+                        : ''
                     }`}
                     style={{ width: `${pct}%` }}
                   />
                 </div>
               )}
 
-              {/* Mini seguimiento de los últimos 7 días para esta meta */}
+              {/* Mini seguimiento de los últimos 7 días */}
               <div
                 style={{
                   display: 'flex',
@@ -368,11 +446,15 @@ export const MetasView: React.FC<MetasViewProps> = ({
                 <div style={{ display: 'flex', gap: '5px' }}>
                   {weekDays.map((d) => {
                     const dayRec = state.days[d.iso];
-                    const hasRec = Boolean(dayRec && Object.keys(dayRec.goalValues).length > 0);
+                    const hasRec = Boolean(
+                      dayRec && Object.keys(dayRec.goalValues).length > 0
+                    );
                     const dVal = dayRec?.goalValues[goal.id];
                     const met =
                       goal.kind === 'limit'
-                        ? dVal !== undefined && dVal <= goal.targetValue && (d.isToday || hasRec)
+                        ? dVal !== undefined &&
+                          dVal <= goal.targetValue &&
+                          (d.isToday || hasRec)
                         : isGoalMet(goal, dVal, hasRec);
 
                     return (
@@ -408,14 +490,14 @@ export const MetasView: React.FC<MetasViewProps> = ({
         })}
       </div>
 
-      {/* Modal Bottom Sheet para Crear Nueva Meta Personalizada */}
-      {showNewModal && (
+      {/* Modal Bottom Sheet para Crear o Modificar una Meta */}
+      {showGoalModal && (
         <div
           className="modal-backdrop"
           role="dialog"
           aria-modal="true"
           aria-labelledby="modal-new-goal-title"
-          onClick={() => setShowNewModal(false)}
+          onClick={() => setShowGoalModal(false)}
         >
           <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
             <div
@@ -425,12 +507,16 @@ export const MetasView: React.FC<MetasViewProps> = ({
                 justifyContent: 'space-between',
               }}
             >
-              <h3 id="modal-new-goal-title" className="section-title" style={{ fontSize: '1.08rem' }}>
-                Crear nueva meta
+              <h3
+                id="modal-new-goal-title"
+                className="section-title"
+                style={{ fontSize: '1.08rem' }}
+              >
+                {editingGoalId ? 'Modificar meta' : 'Crear nueva meta'}
               </h3>
               <button
                 type="button"
-                onClick={() => setShowNewModal(false)}
+                onClick={() => setShowGoalModal(false)}
                 className="btn-soft"
                 style={{ padding: '6px 10px' }}
               >
@@ -438,25 +524,26 @@ export const MetasView: React.FC<MetasViewProps> = ({
               </button>
             </div>
 
-            {/* Plantillas rápidas */}
-            <div>
-              <div className="form-label" style={{ marginBottom: '6px' }}>
-                Ideas rápidas (tocá para autocompletar):
+            {!editingGoalId && (
+              <div>
+                <div className="form-label" style={{ marginBottom: '6px' }}>
+                  Ideas rápidas (tocá para autocompletar):
+                </div>
+                <div className="pill-strip">
+                  {GOAL_TEMPLATES.map((tpl) => (
+                    <button
+                      key={tpl.title}
+                      type="button"
+                      onClick={() => applyTemplate(tpl)}
+                      className="btn-soft"
+                      style={{ whiteSpace: 'nowrap', fontSize: '0.75rem' }}
+                    >
+                      {tpl.title}
+                    </button>
+                  ))}
+                </div>
               </div>
-              <div className="pill-strip">
-                {GOAL_TEMPLATES.map((tpl) => (
-                  <button
-                    key={tpl.title}
-                    type="button"
-                    onClick={() => applyTemplate(tpl)}
-                    className="btn-soft"
-                    style={{ whiteSpace: 'nowrap', fontSize: '0.75rem' }}
-                  >
-                    {tpl.title}
-                  </button>
-                ))}
-              </div>
-            </div>
+            )}
 
             <form
               onSubmit={handleSubmit}
@@ -523,7 +610,13 @@ export const MetasView: React.FC<MetasViewProps> = ({
               </div>
 
               {kind !== 'check' && (
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px' }}>
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: '1fr 1fr 1fr',
+                    gap: '8px',
+                  }}
+                >
                   <div className="form-field">
                     <label className="form-label" htmlFor="goal-target-input">
                       {kind === 'limit' ? 'Máximo' : 'Objetivo'}
@@ -580,8 +673,12 @@ export const MetasView: React.FC<MetasViewProps> = ({
                 />
               </div>
 
-              <button id="btn-submit-new-goal" type="submit" className="btn-primary">
-                Guardar meta en mi rutina
+              <button
+                id="btn-submit-new-goal"
+                type="submit"
+                className="btn-primary"
+              >
+                {editingGoalId ? 'Guardar cambios' : 'Guardar meta en mi rutina'}
               </button>
             </form>
           </div>

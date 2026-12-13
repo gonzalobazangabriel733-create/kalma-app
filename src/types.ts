@@ -1,4 +1,4 @@
-export type TabKey = 'hoy' | 'metas' | 'espacio' | 'calma';
+export type TabKey = 'hoy' | 'metas' | 'calendario' | 'espacio' | 'calma';
 
 export type GoalCategory =
   | 'espiritual'
