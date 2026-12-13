@@ -17,7 +17,14 @@ import type {
   RoutineStep,
   TabKey,
 } from './types';
-import { ensureDayRecord, getTodayISO, loadState, saveState } from './store';
+import {
+  STEP_GOAL_ID,
+  ensureDayRecord,
+  getTodayISO,
+  loadState,
+  saveState,
+} from './store';
+import { usePedometer } from './hooks/usePedometer';
 import { HoyView } from './components/HoyView';
 import { MetasView } from './components/MetasView';
 import { EspacioView } from './components/EspacioView';
@@ -81,6 +88,96 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('beforeinstallprompt', handler);
   }, []);
 
+  // Step counter handlers (kept in App so sensor keeps counting across all tabs)
+  const handleAddSteps = useCallback(
+    (deltaSteps: number) => {
+      setState((prev) => {
+        const rec = ensureDayRecord(prev, todayISO);
+        const currentSteps =
+          rec.stepsCount ?? rec.goalValues[STEP_GOAL_ID] ?? 0;
+        const nextSteps = Math.max(0, currentSteps + deltaSteps);
+        const stepGoalObj = prev.goals.find(
+          (g) => g.id === STEP_GOAL_ID || g.unit === 'pasos'
+        );
+        const nextGoalValues = { ...rec.goalValues };
+        if (stepGoalObj) {
+          nextGoalValues[stepGoalObj.id] = nextSteps;
+        }
+        return {
+          ...prev,
+          days: {
+            ...prev.days,
+            [todayISO]: {
+              ...rec,
+              stepsCount: nextSteps,
+              goalValues: nextGoalValues,
+            },
+          },
+        };
+      });
+    },
+    [todayISO]
+  );
+
+  const handleSetExactSteps = useCallback(
+    (exactSteps: number) => {
+      setState((prev) => {
+        const rec = ensureDayRecord(prev, todayISO);
+        const cleanSteps = Math.max(0, Math.round(exactSteps));
+        const stepGoalObj = prev.goals.find(
+          (g) => g.id === STEP_GOAL_ID || g.unit === 'pasos'
+        );
+        const nextGoalValues = { ...rec.goalValues };
+        if (stepGoalObj) {
+          nextGoalValues[stepGoalObj.id] = cleanSteps;
+        }
+        return {
+          ...prev,
+          days: {
+            ...prev.days,
+            [todayISO]: {
+              ...rec,
+              stepsCount: cleanSteps,
+              goalValues: nextGoalValues,
+            },
+          },
+        };
+      });
+    },
+    [todayISO]
+  );
+
+  const handleUpdateStepGoal = useCallback((newGoal: number) => {
+    const cleanTarget = Math.max(500, Math.round(newGoal));
+    setState((prev) => ({
+      ...prev,
+      stepGoal: cleanTarget,
+      goals: prev.goals.map((g) =>
+        g.id === STEP_GOAL_ID || g.unit === 'pasos'
+          ? { ...g, targetValue: cleanTarget }
+          : g
+      ),
+    }));
+  }, []);
+
+  const {
+    sensorStatus,
+    sensorHint,
+    keepAwake,
+    startPedometer,
+    stopPedometer,
+    toggleKeepAwake,
+  } = usePedometer({
+    onStepsDetected: handleAddSteps,
+  });
+
+  const handleStartSensor = async () => {
+    const granted = await startPedometer();
+    if (granted) {
+      setState((prev) => ({ ...prev, pedometerGranted: true }));
+    }
+  };
+
   const handleTriggerInstall = async () => {
     if (!installPrompt) return;
     await installPrompt.prompt();
@@ -128,6 +225,43 @@ export const App: React.FC = () => {
     });
   };
 
+  const handleReorderPeriodRoutines = (
+    period: RoutinePeriod,
+    orderedIds: string[]
+  ) => {
+    setState((prev) => {
+      const periodMap = new Map(
+        prev.routines.filter((r) => r.period === period).map((r) => [r.id, r])
+      );
+      const reorderedForPeriod: RoutineStep[] = [];
+      for (const id of orderedIds) {
+        const item = periodMap.get(id);
+        if (item) {
+          reorderedForPeriod.push(item);
+          periodMap.delete(id);
+        }
+      }
+      // Keep any remaining items just in case
+      for (const leftover of periodMap.values()) {
+        reorderedForPeriod.push(leftover);
+      }
+
+      // Preserve relative order cleanly across periods
+      let cursor = 0;
+      const nextRoutines = prev.routines.map((r) => {
+        if (r.period !== period) return r;
+        const replacement = reorderedForPeriod[cursor];
+        cursor++;
+        return replacement;
+      });
+
+      return {
+        ...prev,
+        routines: nextRoutines,
+      };
+    });
+  };
+
   const handleAddRoutineStep = (
     period: RoutinePeriod,
     title: string,
@@ -165,12 +299,16 @@ export const App: React.FC = () => {
     });
   };
 
-  // Goal handlers
+  // Goal handlers (keep stepCount synced if user modifies the steps goal from MetasView)
   const handleUpdateGoalValue = (goalId: string, delta: number) => {
     setState((prev) => {
       const rec = ensureDayRecord(prev, todayISO);
-      const current = rec.goalValues[goalId] ?? 0;
       const goal = prev.goals.find((g) => g.id === goalId);
+      const isStepGoal = goalId === STEP_GOAL_ID || goal?.unit === 'pasos';
+      const current = isStepGoal
+        ? rec.stepsCount ?? rec.goalValues[goalId] ?? 0
+        : rec.goalValues[goalId] ?? 0;
+
       const nextVal =
         goal?.kind === 'check'
           ? Math.max(0, Math.min(1, current + delta))
@@ -182,6 +320,7 @@ export const App: React.FC = () => {
           ...prev.days,
           [todayISO]: {
             ...rec,
+            stepsCount: isStepGoal ? nextVal : rec.stepsCount,
             goalValues: {
               ...rec.goalValues,
               [goalId]: nextVal,
@@ -224,7 +363,6 @@ export const App: React.FC = () => {
         };
       });
 
-      // Automatically sync with active reading goal ('lectura')
       const readingGoal = prev.goals.find(
         (g) => !g.archived && g.category === 'lectura' && g.kind === 'target'
       );
@@ -432,7 +570,13 @@ export const App: React.FC = () => {
               }}
             >
               <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: '0.86rem', fontWeight: 600, color: 'var(--ink-charcoal)' }}>
+                <div
+                  style={{
+                    fontSize: '0.86rem',
+                    fontWeight: 600,
+                    color: 'var(--ink-charcoal)',
+                  }}
+                >
                   Instalar Kalma en tu Galaxy
                 </div>
                 <div style={{ fontSize: '0.75rem', color: 'var(--ink-secondary)' }}>
@@ -455,7 +599,17 @@ export const App: React.FC = () => {
             <HoyView
               state={state}
               todayRecord={todayRecord}
+              sensorStatus={sensorStatus}
+              sensorHint={sensorHint}
+              keepAwake={keepAwake}
+              onStartSensor={handleStartSensor}
+              onStopSensor={stopPedometer}
+              onToggleKeepAwake={toggleKeepAwake}
+              onAddSteps={handleAddSteps}
+              onSetExactSteps={handleSetExactSteps}
+              onUpdateStepGoal={handleUpdateStepGoal}
               onToggleRoutine={handleToggleRoutine}
+              onReorderPeriodRoutines={handleReorderPeriodRoutines}
               onAddRoutineStep={handleAddRoutineStep}
               onDeleteRoutineStep={handleDeleteRoutineStep}
               onUpdateIntention={handleUpdateIntention}

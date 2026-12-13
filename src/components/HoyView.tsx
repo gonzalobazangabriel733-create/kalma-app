@@ -1,13 +1,13 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Check,
   Flame,
+  Moon,
   Plus,
   ShieldAlert,
   Sparkles,
   Sun,
   Sunrise,
-  Moon,
   Trash2,
 } from 'lucide-react';
 import type {
@@ -18,18 +18,31 @@ import type {
   RoutineStep,
   TabKey,
 } from '../types';
+import type { SensorStatus } from '../hooks/usePedometer';
 import {
+  STEP_GOAL_ID,
   calculateDisciplineStreak,
   getLast7Days,
   getPassageForToday,
   hasDayActivity,
   isGoalMet,
 } from '../store';
+import { StepCounterCard } from './StepCounterCard';
 
 interface HoyViewProps {
   state: KalmaState;
   todayRecord: DailyRecord;
+  sensorStatus: SensorStatus;
+  sensorHint: string;
+  keepAwake: boolean;
+  onStartSensor: () => void;
+  onStopSensor: () => void;
+  onToggleKeepAwake: () => void;
+  onAddSteps: (delta: number) => void;
+  onSetExactSteps: (exact: number) => void;
+  onUpdateStepGoal: (newGoal: number) => void;
   onToggleRoutine: (stepId: string) => void;
+  onReorderPeriodRoutines: (period: RoutinePeriod, orderedIds: string[]) => void;
   onAddRoutineStep: (period: RoutinePeriod, title: string, durationHint: string) => void;
   onDeleteRoutineStep: (stepId: string) => void;
   onUpdateIntention: (text: string) => void;
@@ -59,10 +72,37 @@ const PERIOD_INFO: Record<
   },
 };
 
+const ThreeBarsGrip: React.FC = () => (
+  <svg
+    width="16"
+    height="16"
+    viewBox="0 0 16 16"
+    fill="none"
+    aria-hidden="true"
+  >
+    <path
+      d="M2.5 4.25H13.5M2.5 8H13.5M2.5 11.75H13.5"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+    />
+  </svg>
+);
+
 export const HoyView: React.FC<HoyViewProps> = ({
   state,
   todayRecord,
+  sensorStatus,
+  sensorHint,
+  keepAwake,
+  onStartSensor,
+  onStopSensor,
+  onToggleKeepAwake,
+  onAddSteps,
+  onSetExactSteps,
+  onUpdateStepGoal,
   onToggleRoutine,
+  onReorderPeriodRoutines,
   onAddRoutineStep,
   onDeleteRoutineStep,
   onUpdateIntention,
@@ -79,12 +119,18 @@ export const HoyView: React.FC<HoyViewProps> = ({
   const [newStepTitle, setNewStepTitle] = useState('');
   const [newStepDuration, setNewStepDuration] = useState('10 min');
   const [editRoutineMode, setEditRoutineMode] = useState(false);
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+
+  const listContainerRef = useRef<HTMLDivElement | null>(null);
 
   const passage = getPassageForToday();
   const streak = calculateDisciplineStreak(state);
   const weekDays = getLast7Days();
 
-  const activeGoals = state.goals.filter((g) => !g.archived);
+  // Exclude step goal from bottom quick-goals list since it has its dedicated StepCounterCard
+  const activeGoals = state.goals.filter(
+    (g) => !g.archived && g.id !== STEP_GOAL_ID && g.unit !== 'pasos'
+  );
   const totalRoutines = state.routines.length;
   const doneRoutines = state.routines.filter((r) =>
     todayRecord.completedRoutines.includes(r.id)
@@ -96,6 +142,17 @@ export const HoyView: React.FC<HoyViewProps> = ({
     (r) => r.period === activePeriod
   );
 
+  // Pending items stay at top in user's custom order; completed items sink to the bottom
+  const pendingSteps = periodSteps.filter(
+    (s) => !todayRecord.completedRoutines.includes(s.id)
+  );
+  const completedSteps = periodSteps.filter((s) =>
+    todayRecord.completedRoutines.includes(s.id)
+  );
+
+  const stepsToday =
+    todayRecord.stepsCount ?? todayRecord.goalValues[STEP_GOAL_ID] ?? 0;
+
   const handleCreateStep = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newStepTitle.trim()) return;
@@ -103,6 +160,169 @@ export const HoyView: React.FC<HoyViewProps> = ({
     setNewStepTitle('');
     setNewStepDuration('10 min');
     setShowAddStep(false);
+  };
+
+  const swapWithinGroup = (
+    group: 'pending' | 'completed',
+    fromIdx: number,
+    toIdx: number
+  ) => {
+    const targetList = group === 'pending' ? [...pendingSteps] : [...completedSteps];
+    if (toIdx < 0 || toIdx >= targetList.length || fromIdx === toIdx) return;
+
+    const [moved] = targetList.splice(fromIdx, 1);
+    targetList.splice(toIdx, 0, moved);
+
+    const nextOrderedIds =
+      group === 'pending'
+        ? [...targetList.map((s) => s.id), ...completedSteps.map((s) => s.id)]
+        : [...pendingSteps.map((s) => s.id), ...targetList.map((s) => s.id)];
+
+    onReorderPeriodRoutines(activePeriod, nextOrderedIds);
+    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+      navigator.vibrate?.(8);
+    }
+  };
+
+  const handlePointerDown = (
+    e: React.PointerEvent<HTMLButtonElement>,
+    stepId: string
+  ) => {
+    e.preventDefault();
+    e.stopPropagation();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Synthetic pointer events may skip capture
+    }
+    setDraggingId(stepId);
+    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+      navigator.vibrate?.(10);
+    }
+  };
+
+  const handlePointerMove = (
+    e: React.PointerEvent<HTMLButtonElement>,
+    stepId: string,
+    group: 'pending' | 'completed'
+  ) => {
+    if (draggingId !== stepId || !listContainerRef.current) return;
+    const groupList = group === 'pending' ? pendingSteps : completedSteps;
+    const currentIdx = groupList.findIndex((s) => s.id === stepId);
+    if (currentIdx === -1) return;
+
+    const nodes = Array.from(
+      listContainerRef.current.querySelectorAll<HTMLElement>(
+        `[data-routine-group="${group}"]`
+      )
+    );
+
+    if (currentIdx > 0 && nodes[currentIdx - 1]) {
+      const prevRect = nodes[currentIdx - 1].getBoundingClientRect();
+      if (e.clientY < prevRect.top + prevRect.height * 0.55) {
+        swapWithinGroup(group, currentIdx, currentIdx - 1);
+        return;
+      }
+    }
+
+    if (currentIdx < groupList.length - 1 && nodes[currentIdx + 1]) {
+      const nextRect = nodes[currentIdx + 1].getBoundingClientRect();
+      if (e.clientY > nextRect.top + nextRect.height * 0.45) {
+        swapWithinGroup(group, currentIdx, currentIdx + 1);
+      }
+    }
+  };
+
+  const handlePointerEnd = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (draggingId) {
+      try {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      } catch {
+        // Ignore
+      }
+      setDraggingId(null);
+    }
+  };
+
+  const handleKeyReorder = (
+    e: React.KeyboardEvent<HTMLButtonElement>,
+    group: 'pending' | 'completed',
+    idx: number
+  ) => {
+    if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      swapWithinGroup(group, idx, idx - 1);
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      swapWithinGroup(group, idx, idx + 1);
+    }
+  };
+
+  const renderRoutineRow = (
+    step: RoutineStep,
+    isDone: boolean,
+    group: 'pending' | 'completed',
+    idx: number
+  ) => {
+    const isDragging = draggingId === step.id;
+    return (
+      <div
+        key={step.id}
+        data-routine-id={step.id}
+        data-routine-group={group}
+        className={`routine-row-shell ${isDone ? 'completed' : ''} ${
+          isDragging ? 'dragging' : ''
+        }`}
+      >
+        <button
+          id={`routine-check-${step.id}`}
+          type="button"
+          aria-pressed={isDone}
+          onClick={() => {
+            if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+              navigator.vibrate?.(8);
+            }
+            onToggleRoutine(step.id);
+          }}
+          className="routine-toggle-area"
+        >
+          <span className="check-circle">
+            <Check size={13} strokeWidth={2.8} />
+          </span>
+          <span className="check-label">{step.title}</span>
+          {step.durationHint && (
+            <span className="check-sub tabular">{step.durationHint}</span>
+          )}
+        </button>
+
+        {editRoutineMode && (
+          <button
+            type="button"
+            aria-label={`Eliminar ${step.title}`}
+            onClick={() => onDeleteRoutineStep(step.id)}
+            className="icon-btn"
+            style={{ width: '30px', height: '30px', flexShrink: 0 }}
+          >
+            <Trash2 size={13} />
+          </button>
+        )}
+
+        <button
+          id={`routine-drag-${step.id}`}
+          type="button"
+          aria-label={`Cambiar orden de ${step.title} (arrastrar o usar flechas arriba y abajo)`}
+          title="Mantené presionado y arrastrá para cambiar de posición"
+          className="routine-drag-handle"
+          onPointerDown={(e) => handlePointerDown(e, step.id)}
+          onPointerMove={(e) => handlePointerMove(e, step.id, group)}
+          onPointerUp={handlePointerEnd}
+          onPointerCancel={handlePointerEnd}
+          onKeyDown={(e) => handleKeyReorder(e, group, idx)}
+        >
+          <ThreeBarsGrip />
+        </button>
+      </div>
+    );
   };
 
   return (
@@ -140,9 +360,14 @@ export const HoyView: React.FC<HoyViewProps> = ({
               {doneRoutines} de {totalRoutines} pasos de rutina hoy
             </div>
           </div>
-          <div className="quiet-badge lichen" title="Días consecutivos con disciplina activa">
+          <div
+            className="quiet-badge lichen"
+            title="Días consecutivos con disciplina activa"
+          >
             <Flame size={13} />
-            <span className="tabular">{streak} {streak === 1 ? 'día' : 'días'}</span>
+            <span className="tabular">
+              {streak} {streak === 1 ? 'día' : 'días'}
+            </span>
           </div>
         </div>
 
@@ -179,6 +404,164 @@ export const HoyView: React.FC<HoyViewProps> = ({
           })}
         </div>
       </section>
+
+      {/* Bloques de Rutina Diaria (Mañana / Tarde / Noche) con arrastre ≡ y completados abajo */}
+      <section className="nordic-card" aria-label="Rutina diaria">
+        <div className="section-header">
+          <h2 className="section-title">Rutina y disciplina</h2>
+          <button
+            id="btn-toggle-edit-routine"
+            type="button"
+            onClick={() => setEditRoutineMode((v) => !v)}
+            style={{
+              fontSize: '0.76rem',
+              fontWeight: 600,
+              color: 'var(--ink-muted)',
+            }}
+          >
+            {editRoutineMode ? 'Listo' : 'Quitar pasos'}
+          </button>
+        </div>
+
+        <div className="segmented-bar" style={{ marginBottom: '12px' }}>
+          {(['manana', 'tarde', 'noche'] as RoutinePeriod[]).map((period) => {
+            const pSteps = state.routines.filter((r) => r.period === period);
+            const pDone = pSteps.filter((r) =>
+              todayRecord.completedRoutines.includes(r.id)
+            ).length;
+            return (
+              <button
+                key={period}
+                id={`tab-period-${period}`}
+                type="button"
+                onClick={() => setActivePeriod(period)}
+                className={`segment-btn ${activePeriod === period ? 'active' : ''}`}
+              >
+                {PERIOD_INFO[period].icon}
+                <span>{PERIOD_INFO[period].label}</span>
+                <span
+                  className="tabular"
+                  style={{ fontSize: '0.7rem', color: 'var(--ink-muted)' }}
+                >
+                  {pDone}/{pSteps.length}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="check-list" ref={listContainerRef}>
+          {periodSteps.length === 0 ? (
+            <div
+              style={{
+                padding: '16px 12px',
+                textAlign: 'center',
+                fontSize: '0.83rem',
+                color: 'var(--ink-muted)',
+              }}
+            >
+              {PERIOD_INFO[activePeriod].emptyText}
+            </div>
+          ) : (
+            <>
+              {pendingSteps.map((step, idx) =>
+                renderRoutineRow(step, false, 'pending', idx)
+              )}
+
+              {completedSteps.length > 0 && (
+                <>
+                  {pendingSteps.length > 0 && (
+                    <div className="routine-completed-divider">
+                      Completados ({completedSteps.length})
+                    </div>
+                  )}
+                  {completedSteps.map((step, idx) =>
+                    renderRoutineRow(step, true, 'completed', idx)
+                  )}
+                </>
+              )}
+            </>
+          )}
+        </div>
+
+        {showAddStep ? (
+          <form
+            onSubmit={handleCreateStep}
+            style={{
+              marginTop: '12px',
+              paddingTop: '12px',
+              borderTop: '1px solid var(--border-hairline)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '8px',
+            }}
+          >
+            <input
+              id="input-new-routine-title"
+              type="text"
+              className="form-input"
+              placeholder={`Nuevo paso para la ${PERIOD_INFO[
+                activePeriod
+              ].label.toLowerCase()}...`}
+              value={newStepTitle}
+              onChange={(e) => setNewStepTitle(e.target.value)}
+              autoFocus
+            />
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <input
+                id="input-new-routine-duration"
+                type="text"
+                className="form-input"
+                placeholder="Duración (ej. 15 min)"
+                value={newStepDuration}
+                onChange={(e) => setNewStepDuration(e.target.value)}
+                style={{ width: '135px' }}
+              />
+              <button
+                id="btn-save-routine-step"
+                type="submit"
+                className="btn-primary"
+                style={{ flex: 1 }}
+              >
+                Guardar
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowAddStep(false)}
+                className="btn-soft"
+              >
+                Cancelar
+              </button>
+            </div>
+          </form>
+        ) : (
+          <button
+            id="btn-open-add-routine"
+            type="button"
+            onClick={() => setShowAddStep(true)}
+            className="btn-soft"
+            style={{ marginTop: '12px', width: '100%' }}
+          >
+            <Plus size={15} />
+            Agregar paso a la {PERIOD_INFO[activePeriod].label.toLowerCase()}
+          </button>
+        )}
+      </section>
+
+      {/* Contador de Pasos con Permisos de Sensores del Teléfono */}
+      <StepCounterCard
+        stepsToday={stepsToday}
+        stepGoal={state.stepGoal}
+        sensorStatus={sensorStatus}
+        sensorHint={sensorHint}
+        keepAwake={keepAwake}
+        onStartSensor={onStartSensor}
+        onStopSensor={onStopSensor}
+        onToggleKeepAwake={onToggleKeepAwake}
+        onAddSteps={onAddSteps}
+        onSetExactSteps={onSetExactSteps}
+        onUpdateStepGoal={onUpdateStepGoal}
+      />
 
       {/* Botón Sereno de Rescate Anti-Scroll */}
       <button
@@ -297,168 +680,6 @@ export const HoyView: React.FC<HoyViewProps> = ({
         />
       </section>
 
-      {/* Bloques de Rutina Diaria (Mañana / Tarde / Noche) */}
-      <section className="nordic-card" aria-label="Rutina diaria">
-        <div className="section-header">
-          <h2 className="section-title">Rutina y disciplina</h2>
-          <button
-            id="btn-toggle-edit-routine"
-            type="button"
-            onClick={() => setEditRoutineMode((v) => !v)}
-            style={{
-              fontSize: '0.76rem',
-              fontWeight: 600,
-              color: 'var(--ink-muted)',
-            }}
-          >
-            {editRoutineMode ? 'Listo' : 'Editar pasos'}
-          </button>
-        </div>
-
-        <div className="segmented-bar" style={{ marginBottom: '12px' }}>
-          {(['manana', 'tarde', 'noche'] as RoutinePeriod[]).map((period) => {
-            const pSteps = state.routines.filter((r) => r.period === period);
-            const pDone = pSteps.filter((r) =>
-              todayRecord.completedRoutines.includes(r.id)
-            ).length;
-            return (
-              <button
-                key={period}
-                id={`tab-period-${period}`}
-                type="button"
-                onClick={() => setActivePeriod(period)}
-                className={`segment-btn ${activePeriod === period ? 'active' : ''}`}
-              >
-                {PERIOD_INFO[period].icon}
-                <span>{PERIOD_INFO[period].label}</span>
-                <span
-                  className="tabular"
-                  style={{ fontSize: '0.7rem', color: 'var(--ink-muted)' }}
-                >
-                  {pDone}/{pSteps.length}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="check-list">
-          {periodSteps.length === 0 ? (
-            <div
-              style={{
-                padding: '16px 12px',
-                textAlign: 'center',
-                fontSize: '0.83rem',
-                color: 'var(--ink-muted)',
-              }}
-            >
-              {PERIOD_INFO[activePeriod].emptyText}
-            </div>
-          ) : (
-            periodSteps.map((step) => {
-              const isDone = todayRecord.completedRoutines.includes(step.id);
-              return (
-                <div
-                  key={step.id}
-                  style={{ display: 'flex', alignItems: 'center', gap: '8px' }}
-                >
-                  <button
-                    id={`routine-check-${step.id}`}
-                    type="button"
-                    aria-pressed={isDone}
-                    onClick={() => onToggleRoutine(step.id)}
-                    className={`check-row ${isDone ? 'completed' : ''}`}
-                    style={{ flex: 1 }}
-                  >
-                    <span className="check-circle">
-                      <Check size={13} strokeWidth={2.8} />
-                    </span>
-                    <span className="check-label">{step.title}</span>
-                    {step.durationHint && (
-                      <span className="check-sub tabular">{step.durationHint}</span>
-                    )}
-                  </button>
-                  {editRoutineMode && (
-                    <button
-                      type="button"
-                      aria-label={`Eliminar ${step.title}`}
-                      onClick={() => onDeleteRoutineStep(step.id)}
-                      className="icon-btn"
-                      style={{ width: '34px', height: '34px', flexShrink: 0 }}
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  )}
-                </div>
-              );
-            })
-          )}
-        </div>
-
-        {showAddStep ? (
-          <form
-            onSubmit={handleCreateStep}
-            style={{
-              marginTop: '12px',
-              paddingTop: '12px',
-              borderTop: '1px solid var(--border-hairline)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '8px',
-            }}
-          >
-            <input
-              id="input-new-routine-title"
-              type="text"
-              className="form-input"
-              placeholder={`Nuevo paso para la ${PERIOD_INFO[
-                activePeriod
-              ].label.toLowerCase()}...`}
-              value={newStepTitle}
-              onChange={(e) => setNewStepTitle(e.target.value)}
-              autoFocus
-            />
-            <div style={{ display: 'flex', gap: '8px' }}>
-              <input
-                id="input-new-routine-duration"
-                type="text"
-                className="form-input"
-                placeholder="Duración (ej. 15 min)"
-                value={newStepDuration}
-                onChange={(e) => setNewStepDuration(e.target.value)}
-                style={{ width: '135px' }}
-              />
-              <button
-                id="btn-save-routine-step"
-                type="submit"
-                className="btn-primary"
-                style={{ flex: 1 }}
-              >
-                Guardar
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowAddStep(false)}
-                className="btn-soft"
-              >
-                Cancelar
-              </button>
-            </div>
-          </form>
-        ) : (
-          <button
-            id="btn-open-add-routine"
-            type="button"
-            onClick={() => setShowAddStep(true)}
-            className="btn-soft"
-            style={{ marginTop: '12px', width: '100%' }}
-          >
-            <Plus size={15} />
-            Agregar paso a la {PERIOD_INFO[activePeriod].label.toLowerCase()}
-          </button>
-        )}
-      </section>
-
       {/* Vista rápida de Metas Activas Hoy */}
       <section className="nordic-card" aria-label="Seguimiento rápido de metas">
         <div className="section-header">
@@ -482,7 +703,10 @@ export const HoyView: React.FC<HoyViewProps> = ({
                 ? val >= 1
                   ? 100
                   : 0
-                : Math.min(100, Math.round((val / Math.max(1, goal.targetValue)) * 100));
+                : Math.min(
+                    100,
+                    Math.round((val / Math.max(1, goal.targetValue)) * 100)
+                  );
             const overLimit = goal.kind === 'limit' && val > goal.targetValue;
 
             return (

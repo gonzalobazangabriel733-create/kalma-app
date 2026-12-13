@@ -11,7 +11,7 @@ export type GoalCategory =
 
 /**
  * - 'check': Hábito diario binario (ej. "Tiempo con Dios y oración", "Hacer ejercicio")
- * - 'target': Meta acumulativa diaria (ej. "Leer 15 páginas", "Entrenar 30 min")
+ * - 'target': Meta acumulativa diaria (ej. "Leer 15 páginas", "Caminar 8000 pasos")
  * - 'limit': Límite máximo saludable (ej. "Scroll en redes <= 45 min")
  */
 export type GoalKind = 'check' | 'target' | 'limit';
@@ -21,10 +21,10 @@ export interface Goal {
   title: string;
   category: GoalCategory;
   kind: GoalKind;
-  targetValue: number; // 1 para check, ej. 15 para páginas, 45 para límite de min de scroll
-  unit: string; // 'vez', 'págs', 'min', 'vasos', 'km', etc.
-  stepIncrement: number; // ej. 5 para páginas o 10 para minutos
-  why?: string; // Propósito personal para mantener la disciplina
+  targetValue: number;
+  unit: string;
+  stepIncrement: number;
+  why?: string;
   createdAt: string;
   archived?: boolean;
 }
@@ -35,7 +35,7 @@ export interface RoutineStep {
   id: string;
   period: RoutinePeriod;
   title: string;
-  durationHint?: string; // ej. "10 min"
+  durationHint?: string;
   linkedGoalId?: string;
 }
 
@@ -64,11 +64,14 @@ export interface DailyRecord {
   intention?: string;
   scrollImpulsesPaused: number;
   focusMinutes: number;
+  stepsCount?: number;
 }
 
 export interface KalmaState {
   userName: string;
   theme: 'nordic' | 'night';
+  stepGoal: number;
+  pedometerGranted?: boolean;
   goals: Goal[];
   routines: RoutineStep[];
   books: BookItem[];

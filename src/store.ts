@@ -160,11 +160,15 @@ export const GOAL_TEMPLATES: GoalTemplate[] = [
   },
 ];
 
+export const STEP_GOAL_ID = 'goal-pasos';
+
 export function createInitialState(): KalmaState {
   const today = getTodayISO();
   return {
     userName: '',
     theme: 'nordic',
+    stepGoal: 8000,
+    pedometerGranted: false,
     goals: [
       {
         id: 'goal-dios',
@@ -197,6 +201,17 @@ export function createInitialState(): KalmaState {
         unit: 'min',
         stepIncrement: 10,
         why: 'Recuperar mi tiempo, mi atención y mi paz mental.',
+        createdAt: today,
+      },
+      {
+        id: STEP_GOAL_ID,
+        title: 'Objetivo diario de pasos',
+        category: 'salud',
+        kind: 'target',
+        targetValue: 8000,
+        unit: 'pasos',
+        stepIncrement: 1000,
+        why: 'Mantener el cuerpo en movimiento y despejar la mente lejos de pantallas.',
         createdAt: today,
       },
       {
@@ -285,12 +300,14 @@ export function createInitialState(): KalmaState {
           'goal-dios': 0,
           'goal-lectura': 0,
           'goal-scroll': 0,
+          [STEP_GOAL_ID]: 0,
           'goal-disciplina': 0,
         },
         completedRoutines: [],
         intention: '',
         scrollImpulsesPaused: 0,
         focusMinutes: 0,
+        stepsCount: 0,
       },
     },
   };
@@ -304,7 +321,32 @@ export function loadState(): KalmaState {
     if (!parsed || !Array.isArray(parsed.goals) || !Array.isArray(parsed.routines)) {
       return createInitialState();
     }
-    return parsed;
+    const stepGoal =
+      typeof parsed.stepGoal === 'number' && parsed.stepGoal >= 500
+        ? parsed.stepGoal
+        : 8000;
+    const hasStepsGoal = parsed.goals.some((g) => g.id === STEP_GOAL_ID || g.unit === 'pasos');
+    const goals = hasStepsGoal
+      ? parsed.goals
+      : [
+          ...parsed.goals,
+          {
+            id: STEP_GOAL_ID,
+            title: 'Objetivo diario de pasos',
+            category: 'salud' as const,
+            kind: 'target' as const,
+            targetValue: stepGoal,
+            unit: 'pasos',
+            stepIncrement: 1000,
+            why: 'Mantener el cuerpo en movimiento y despejar la mente lejos de pantallas.',
+            createdAt: getTodayISO(),
+          },
+        ];
+    return {
+      ...parsed,
+      stepGoal,
+      goals,
+    };
   } catch {
     return createInitialState();
   }
@@ -328,6 +370,7 @@ export function ensureDayRecord(state: KalmaState, dateISO: string): DailyRecord
     intention: '',
     scrollImpulsesPaused: 0,
     focusMinutes: 0,
+    stepsCount: 0,
   };
 }
 

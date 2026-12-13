@@ -296,11 +296,13 @@ export const MetasView: React.FC<MetasViewProps> = ({
                     </span>
                   ) : goal.kind === 'limit' ? (
                     <span style={{ color: overLimit ? 'var(--clay)' : 'var(--ink-charcoal)' }}>
-                      {val} {goal.unit} usados de {goal.targetValue} {goal.unit} máx.
+                      {val.toLocaleString('es-AR')} {goal.unit} usados de{' '}
+                      {goal.targetValue.toLocaleString('es-AR')} {goal.unit} máx.
                     </span>
                   ) : (
                     <span>
-                      {val} / {goal.targetValue} {goal.unit}
+                      {val.toLocaleString('es-AR')} / {goal.targetValue.toLocaleString('es-AR')}{' '}
+                      {goal.unit}
                     </span>
                   )}
                 </div>
@@ -325,7 +327,7 @@ export const MetasView: React.FC<MetasViewProps> = ({
                       disabled={val <= 0}
                       style={{ opacity: val <= 0 ? 0.45 : 1 }}
                     >
-                      −{goal.stepIncrement}
+                      −{goal.stepIncrement.toLocaleString('es-AR')}
                     </button>
                     <button
                       id={`goal-card-inc-${goal.id}`}
@@ -333,7 +335,7 @@ export const MetasView: React.FC<MetasViewProps> = ({
                       onClick={() => onUpdateGoalValue(goal.id, goal.stepIncrement)}
                       className="btn-slate-tint"
                     >
-                      +{goal.stepIncrement} {goal.unit}
+                      +{goal.stepIncrement.toLocaleString('es-AR')} {goal.unit}
                     </button>
                   </div>
                 )}
