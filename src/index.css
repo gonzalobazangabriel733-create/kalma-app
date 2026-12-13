@@ -42,35 +42,35 @@
 }
 
 [data-theme='night'] {
-  /* Modo Descanso Nocturno — Carbón suave y piedra cálida para antes de dormir */
-  --bg-backdrop: #171A1D;
-  --bg-page: #1F2327;
-  --bg-surface: #272C31;
-  --bg-sand: #30363C;
-  --bg-sand-deep: #3B4249;
+  /* Modo Negro Foco AMOLED — Negros profundos mate sin distracciones para S25 Ultra */
+  --bg-backdrop: #000000;
+  --bg-page: #08090B;
+  --bg-surface: #111316;
+  --bg-sand: #181B20;
+  --bg-sand-deep: #22262C;
 
-  --border-hairline: #353B41;
-  --border-defined: #464E56;
+  --border-hairline: #1F2329;
+  --border-defined: #2D333B;
 
-  --ink-charcoal: #ECE9E1;
-  --ink-secondary: #B4B8BC;
-  --ink-muted: #838A91;
+  --ink-charcoal: #F0EEE9;
+  --ink-secondary: #A9AFB6;
+  --ink-muted: #727981;
 
-  --slate: #849BB0;
-  --slate-strong: #9CB2C6;
-  --slate-tint: #2C3742;
-  --slate-border: #405161;
+  --slate: #98AEC2;
+  --slate-strong: #B1C4D5;
+  --slate-tint: #171E26;
+  --slate-border: #2A3643;
 
-  --lichen: #89A392;
-  --lichen-tint: #29362E;
-  --lichen-border: #3D5245;
+  --lichen: #8EA897;
+  --lichen-tint: #151E18;
+  --lichen-border: #27392E;
 
-  --clay: #C29982;
-  --clay-tint: #392E28;
-  --clay-border: #57443A;
+  --clay: #C59D86;
+  --clay-tint: #221A16;
+  --clay-border: #3F2F27;
 
-  --shadow-card: 0 2px 10px rgba(0, 0, 0, 0.18);
-  --shadow-sheet: 0 -8px 36px rgba(0, 0, 0, 0.42);
+  --shadow-card: 0 2px 14px rgba(0, 0, 0, 0.45);
+  --shadow-sheet: 0 -8px 40px rgba(0, 0, 0, 0.7);
 }
 
 *,
@@ -909,3 +909,101 @@ button {
 .breath-orb.exhale {
   transform: scale(0.92);
 }
+
+/* Focus Black AMOLED Blocker Card & Fullscreen Vault */
+.focus-black-card {
+  background-color: #0B0D10;
+  color: #F0EEE9;
+  border: 1px solid #22262C;
+  border-radius: var(--radius-md);
+  padding: 16px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.22);
+}
+
+.focus-chip {
+  padding: 7px 12px;
+  border-radius: var(--radius-pill);
+  font-size: 0.77rem;
+  font-weight: 500;
+  background-color: #15181D;
+  border: 1px solid #272C33;
+  color: #9BA2AA;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: all 0.16s ease;
+}
+
+.focus-chip.selected {
+  background-color: #F0EEE9;
+  border-color: #F0EEE9;
+  color: #0B0D10;
+  font-weight: 600;
+}
+
+.focus-black-btn {
+  width: 100%;
+  background-color: #F0EEE9;
+  color: #090A0C;
+  font-size: 0.88rem;
+  font-weight: 600;
+  padding: 12px 18px;
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  transition: transform 0.14s ease, opacity 0.16s ease;
+}
+
+.focus-black-btn:hover {
+  opacity: 0.93;
+}
+
+.focus-black-btn:active {
+  transform: scale(0.985);
+}
+
+/* Pure #000000 AMOLED Fullscreen Focus Lock */
+.focus-lock-overlay {
+  position: fixed;
+  inset: 0;
+  background-color: #000000;
+  color: #F0EEE9;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: calc(32px + env(safe-area-inset-top, 0px)) 24px
+    calc(32px + env(safe-area-inset-bottom, 0px));
+  text-align: center;
+  animation: fadeIn 0.25s ease;
+}
+
+.hold-unlock-btn {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  max-width: 320px;
+  padding: 13px 18px;
+  border-radius: var(--radius-sm);
+  background-color: #111316;
+  border: 1px solid #262A30;
+  color: #9EA5AD;
+  font-size: 0.8rem;
+  font-weight: 500;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+.hold-unlock-fill {
+  position: absolute;
+  inset: 0;
+  background-color: #2A313A;
+  transform-origin: left center;
+  pointer-events: none;
+  transition: transform 0.08s linear;
+}
+

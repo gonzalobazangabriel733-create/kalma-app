@@ -1,6 +1,14 @@
-import type { DailyRecord, Goal, GoalCategory, KalmaState } from './types';
+import type {
+  DailyRecord,
+  Goal,
+  GoalCategory,
+  IfThenRule,
+  KalmaState,
+  ScrollTriggerKey,
+} from './types';
 
 export const STORAGE_KEY = 'kalma_nordic_pwa_v1';
+export const STEP_GOAL_ID = 'goal-pasos';
 
 export function getTodayISO(offsetDays = 0): string {
   const now = new Date();
@@ -40,6 +48,101 @@ export const CATEGORY_LABELS: Record<GoalCategory, string> = {
   enfoque: 'Enfoque',
   otro: 'Personal',
 };
+
+export const SCROLL_TRIGGER_LABELS: Record<ScrollTriggerKey, string> = {
+  inercia: 'Por inercia / aburrimiento',
+  cansancio: 'Cansancio mental',
+  ansiedad: 'Ansiedad o estrés',
+  cama: 'En la cama / noche',
+};
+
+export interface BiblePlanStep {
+  stepNumber: number;
+  reference: string;
+  focus: string;
+}
+
+export interface BiblePlan {
+  id: string;
+  title: string;
+  subtitle: string;
+  steps: BiblePlanStep[];
+}
+
+export const BIBLE_PLANS: BiblePlan[] = [
+  {
+    id: 'proverbios-31',
+    title: 'Proverbios en 31 pasos',
+    subtitle: 'Sabiduría práctica, carácter y dominio propio (1 capítulo por día)',
+    steps: Array.from({ length: 31 }, (_, i) => {
+      const ch = i + 1;
+      const themes: Record<number, string> = {
+        1: 'El principio de la sabiduría y escuchar el buen consejo',
+        2: 'Buscar el discernimiento como a un tesoro',
+        3: 'Confiar en Dios de todo corazón y no en la propia prudencia',
+        4: 'Guardar el corazón porque de él mana la vida',
+        6: 'Vencer la pereza con constancia diaria',
+        12: 'Amar la disciplina es amar el conocimiento',
+        16: 'Encomendar a Dios las obras para afirmar los pensamientos',
+        21: 'La diligencia frente a la prisa impulsiva',
+        25: 'El hombre sin dominio propio es como ciudad sin muralla',
+        31: 'Sabiduría aplicada a la vida íntegra y fiel',
+      };
+      return {
+        stepNumber: ch,
+        reference: `Proverbios ${ch}`,
+        focus: themes[ch] ?? 'Sabiduría práctica para tus decisiones, palabras y hábitos de hoy',
+      };
+    }),
+  },
+  {
+    id: 'juan-21',
+    title: 'Evangelio de Juan (21 pasos)',
+    subtitle: 'Conocer de cerca la vida, las palabras y la paz de Jesús',
+    steps: Array.from({ length: 21 }, (_, i) => {
+      const ch = i + 1;
+      const themes: Record<number, string> = {
+        1: 'El Verbo hecho carne: luz en medio de las tinieblas',
+        3: 'Nacer de nuevo y el amor de Dios al mundo',
+        4: 'El agua viva que sacia la sed más profunda',
+        6: 'Jesús, el pan de vida',
+        8: 'La verdad que nos hace verdaderamente libres',
+        10: 'El Buen Pastor que da vida en abundancia',
+        14: '“Mi paz os dejo, mi paz os doy”',
+        15: 'Permanecer en la Vid verdadera para llevar fruto',
+        17: 'La oración de Jesús por quienes creen en Él',
+        20: 'Resurrección, fe y nueva esperanza',
+        21: 'Restauración y el llamado simple: “Sígueme”',
+      };
+      return {
+        stepNumber: ch,
+        reference: `Juan ${ch}`,
+        focus: themes[ch] ?? 'Caminar con Jesús y escuchar Su voz en lo cotidiano',
+      };
+    }),
+  },
+  {
+    id: 'salmos-14',
+    title: 'Salmos de Quietud (14 pasos)',
+    subtitle: 'Oraciones bíblicas para calmar la mente, agradecer y fortalecer la fe',
+    steps: [
+      { stepNumber: 1, reference: 'Salmos 1', focus: 'Plantado junto a corrientes de aguas' },
+      { stepNumber: 2, reference: 'Salmos 16', focus: 'Gozo y plenitud en la presencia de Dios' },
+      { stepNumber: 3, reference: 'Salmos 19', focus: 'La perfección de la Palabra y la creación' },
+      { stepNumber: 4, reference: 'Salmos 23', focus: 'Jehová es mi pastor; nada me faltará' },
+      { stepNumber: 5, reference: 'Salmos 27', focus: 'Luz y confianza frente al temor' },
+      { stepNumber: 6, reference: 'Salmos 34', focus: 'Buscar a Dios y gustar Su bondad' },
+      { stepNumber: 7, reference: 'Salmos 37:1–11', focus: 'Deleitarse en el Señor y esperar en silencio' },
+      { stepNumber: 8, reference: 'Salmos 46', focus: 'Estad quietos y conoced que Yo soy Dios' },
+      { stepNumber: 9, reference: 'Salmos 51', focus: 'Crea en mí un corazón limpio y espíritu recto' },
+      { stepNumber: 10, reference: 'Salmos 63', focus: 'De madrugada te buscaré; mi alma tiene sed de Ti' },
+      { stepNumber: 11, reference: 'Salmos 91', focus: 'Habitar al abrigo del Altísimo' },
+      { stepNumber: 12, reference: 'Salmos 103', focus: 'No olvidar ninguno de Sus beneficios' },
+      { stepNumber: 13, reference: 'Salmos 121', focus: 'Mi socorro viene de Jehová' },
+      { stepNumber: 14, reference: 'Salmos 139', focus: 'Conocidos y guiados por Dios en cada paso' },
+    ],
+  },
+];
 
 export interface DevotionalPassage {
   reference: string;
@@ -160,7 +263,30 @@ export const GOAL_TEMPLATES: GoalTemplate[] = [
   },
 ];
 
-export const STEP_GOAL_ID = 'goal-pasos';
+export const DEFAULT_IF_THEN_RULES: IfThenRule[] = [
+  {
+    id: 'rule-1',
+    ifTrigger: 'Quiero abrir Instagram apenas me despierto',
+    thenAction: 'Primero hago 2 min de oración y tomo un vaso de agua',
+  },
+  {
+    id: 'rule-2',
+    ifTrigger: 'Vuelvo cansado a la tarde y busco scrollear en el sillón',
+    thenAction: 'Leo 3 páginas de mi libro o camino 10 minutos sin auriculares',
+  },
+  {
+    id: 'rule-3',
+    ifTrigger: 'Son las 23:00 y me voy a acostar',
+    thenAction: 'Hago el Cierre Nocturno y dejo el S25 Ultra cargando lejos de la cama',
+  },
+];
+
+export const DEFAULT_BLOCKED_APPS = [
+  'Instagram',
+  'TikTok',
+  'YouTube Shorts',
+  'X / Twitter',
+];
 
 export function createInitialState(): KalmaState {
   const today = getTodayISO();
@@ -293,6 +419,14 @@ export function createInitialState(): KalmaState {
         answered: false,
       },
     ],
+    biblePlansProgress: {
+      'proverbios-31': [],
+      'juan-21': [],
+      'salmos-14': [],
+    },
+    activeBiblePlanId: 'proverbios-31',
+    ifThenRules: DEFAULT_IF_THEN_RULES,
+    blockedApps: DEFAULT_BLOCKED_APPS,
     days: {
       [today]: {
         date: today,
@@ -307,7 +441,9 @@ export function createInitialState(): KalmaState {
         intention: '',
         scrollImpulsesPaused: 0,
         focusMinutes: 0,
+        blockedMinutes: 0,
         stepsCount: 0,
+        triggerCounts: {},
       },
     },
   };
@@ -325,7 +461,9 @@ export function loadState(): KalmaState {
       typeof parsed.stepGoal === 'number' && parsed.stepGoal >= 500
         ? parsed.stepGoal
         : 8000;
-    const hasStepsGoal = parsed.goals.some((g) => g.id === STEP_GOAL_ID || g.unit === 'pasos');
+    const hasStepsGoal = parsed.goals.some(
+      (g) => g.id === STEP_GOAL_ID || g.unit === 'pasos'
+    );
     const goals = hasStepsGoal
       ? parsed.goals
       : [
@@ -342,10 +480,25 @@ export function loadState(): KalmaState {
             createdAt: getTodayISO(),
           },
         ];
+
     return {
       ...parsed,
       stepGoal,
       goals,
+      biblePlansProgress: parsed.biblePlansProgress ?? {
+        'proverbios-31': [],
+        'juan-21': [],
+        'salmos-14': [],
+      },
+      activeBiblePlanId: parsed.activeBiblePlanId ?? 'proverbios-31',
+      ifThenRules:
+        Array.isArray(parsed.ifThenRules) && parsed.ifThenRules.length > 0
+          ? parsed.ifThenRules
+          : DEFAULT_IF_THEN_RULES,
+      blockedApps:
+        Array.isArray(parsed.blockedApps) && parsed.blockedApps.length > 0
+          ? parsed.blockedApps
+          : DEFAULT_BLOCKED_APPS,
     };
   } catch {
     return createInitialState();
@@ -370,11 +523,17 @@ export function ensureDayRecord(state: KalmaState, dateISO: string): DailyRecord
     intention: '',
     scrollImpulsesPaused: 0,
     focusMinutes: 0,
+    blockedMinutes: 0,
     stepsCount: 0,
+    triggerCounts: {},
   };
 }
 
-export function isGoalMet(goal: Goal, rawValue: number | undefined, hasDayRecord: boolean): boolean {
+export function isGoalMet(
+  goal: Goal,
+  rawValue: number | undefined,
+  hasDayRecord: boolean
+): boolean {
   const val = rawValue ?? 0;
   if (goal.kind === 'check') {
     return val >= 1;
@@ -382,7 +541,6 @@ export function isGoalMet(goal: Goal, rawValue: number | undefined, hasDayRecord
   if (goal.kind === 'target') {
     return val >= goal.targetValue;
   }
-  // Para metas de límite ('limit' como scroll): cuenta como cumplida si existe actividad ese día y se mantuvo <= límite
   if (!hasDayRecord) return false;
   return val <= goal.targetValue;
 }
@@ -390,14 +548,15 @@ export function isGoalMet(goal: Goal, rawValue: number | undefined, hasDayRecord
 export function hasDayActivity(day: DailyRecord | undefined): boolean {
   if (!day) return false;
   if (day.completedRoutines.length > 0) return true;
-  if (day.scrollImpulsesPaused > 0 || day.focusMinutes > 0) return true;
+  if (day.scrollImpulsesPaused > 0 || day.focusMinutes > 0 || (day.blockedMinutes ?? 0) > 0) {
+    return true;
+  }
+  if ((day.stepsCount ?? 0) > 0) return true;
+  if (day.nightClosure?.completed) return true;
   if (day.intention && day.intention.trim().length > 0) return true;
   return Object.values(day.goalValues).some((v) => v > 0);
 }
 
-/**
- * Calcula la racha de días consecutivos con disciplina activa (al menos 1 paso de rutina o 1 meta cumplida).
- */
 export function calculateDisciplineStreak(state: KalmaState): number {
   let streak = 0;
   for (let offset = 0; offset >= -365; offset--) {
@@ -407,10 +566,138 @@ export function calculateDisciplineStreak(state: KalmaState): number {
     if (active) {
       streak++;
     } else {
-      // Si hoy todavía recién empieza y ayer sí hubo disciplina, mantenemos visible la racha de ayer
       if (offset === 0) continue;
       break;
     }
   }
   return streak;
+}
+
+/**
+ * Regla "Nunca fallar dos días seguidos":
+ * - Si ayer faltaste pero tuviste días activos recientes, hoy es un "Día de Recuperación" sin culpa.
+ * - Calcula también una racha resiliente (permite 1 día aislado de descanso siempre que no haya 2 seguidos vacíos).
+ */
+export function getTwoDayRuleStatus(state: KalmaState): {
+  isRecoveryDay: boolean;
+  recoveryProtectedToday: boolean;
+  resilientStreak: number;
+  activeDaysLast7: number;
+} {
+  const todayActive = hasDayActivity(state.days[getTodayISO(0)]);
+  const yesterdayActive = hasDayActivity(state.days[getTodayISO(-1)]);
+  const hadPriorActivity = [-2, -3, -4, -5, -6].some((off) =>
+    hasDayActivity(state.days[getTodayISO(off)])
+  );
+
+  const isRecoveryDay = !yesterdayActive && hadPriorActivity;
+  const recoveryProtectedToday = isRecoveryDay && todayActive;
+
+  let resilientStreak = 0;
+  let consecutiveMisses = 0;
+  let seenAnyActive = false;
+
+  for (let offset = 0; offset >= -90; offset--) {
+    const active = hasDayActivity(state.days[getTodayISO(offset)]);
+    if (active) {
+      resilientStreak++;
+      consecutiveMisses = 0;
+      seenAnyActive = true;
+    } else {
+      if (offset === 0) continue;
+      consecutiveMisses++;
+      if (consecutiveMisses >= 2) {
+        break;
+      }
+    }
+  }
+
+  if (!seenAnyActive) resilientStreak = 0;
+
+  let activeDaysLast7 = 0;
+  for (let offset = -6; offset <= 0; offset++) {
+    if (hasDayActivity(state.days[getTodayISO(offset)])) {
+      activeDaysLast7++;
+    }
+  }
+
+  return {
+    isRecoveryDay,
+    recoveryProtectedToday,
+    resilientStreak,
+    activeDaysLast7,
+  };
+}
+
+export interface WeeklyHarvest {
+  activeDays: number;
+  pagesRead: number;
+  stepsWalked: number;
+  focusAndBlockMinutes: number;
+  impulsesWon: number;
+  daysSeekingGod: number;
+  routinesCompleted: number;
+  topTrigger: { key: ScrollTriggerKey; count: number } | null;
+}
+
+export function getWeeklyHarvest(state: KalmaState): WeeklyHarvest {
+  const readingGoal = state.goals.find(
+    (g) => g.category === 'lectura' && g.kind === 'target'
+  );
+  const spiritualGoal = state.goals.find((g) => g.category === 'espiritual');
+
+  let activeDays = 0;
+  let pagesRead = 0;
+  let stepsWalked = 0;
+  let focusAndBlockMinutes = 0;
+  let impulsesWon = 0;
+  let daysSeekingGod = 0;
+  let routinesCompleted = 0;
+  const triggerTotals: Record<ScrollTriggerKey, number> = {
+    inercia: 0,
+    cansancio: 0,
+    ansiedad: 0,
+    cama: 0,
+  };
+
+  for (let offset = -6; offset <= 0; offset++) {
+    const rec = state.days[getTodayISO(offset)];
+    if (!rec) continue;
+    if (hasDayActivity(rec)) activeDays++;
+    if (readingGoal) {
+      pagesRead += rec.goalValues[readingGoal.id] ?? 0;
+    }
+    stepsWalked += rec.stepsCount ?? rec.goalValues[STEP_GOAL_ID] ?? 0;
+    focusAndBlockMinutes += (rec.focusMinutes ?? 0) + (rec.blockedMinutes ?? 0);
+    impulsesWon += rec.scrollImpulsesPaused ?? 0;
+    routinesCompleted += rec.completedRoutines.length;
+
+    if (spiritualGoal && (rec.goalValues[spiritualGoal.id] ?? 0) >= 1) {
+      daysSeekingGod++;
+    }
+
+    if (rec.triggerCounts) {
+      for (const k of Object.keys(triggerTotals) as ScrollTriggerKey[]) {
+        triggerTotals[k] += rec.triggerCounts[k] ?? 0;
+      }
+    }
+  }
+
+  let topTrigger: { key: ScrollTriggerKey; count: number } | null = null;
+  for (const k of Object.keys(triggerTotals) as ScrollTriggerKey[]) {
+    if (triggerTotals[k] > 0 && (!topTrigger || triggerTotals[k] > topTrigger.count)) {
+      topTrigger = { key: k, count: triggerTotals[k] };
+    }
+  }
+
+  return {
+    activeDays,
+    pagesRead,
+    stepsWalked,
+    focusAndBlockMinutes,
+    impulsesWon,
+    daysSeekingGod,
+    routinesCompleted,
+    topTrigger,
+  };
 }

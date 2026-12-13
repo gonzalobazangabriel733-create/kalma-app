@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kalma-nordic-v3';
+const CACHE_NAME = 'kalma-nordic-v4';
 const APP_SHELL = [
   './',
   './index.html',

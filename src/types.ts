@@ -9,11 +9,6 @@ export type GoalCategory =
   | 'enfoque'
   | 'otro';
 
-/**
- * - 'check': Hábito diario binario (ej. "Tiempo con Dios y oración", "Hacer ejercicio")
- * - 'target': Meta acumulativa diaria (ej. "Leer 15 páginas", "Caminar 8000 pasos")
- * - 'limit': Límite máximo saludable (ej. "Scroll en redes <= 45 min")
- */
 export type GoalKind = 'check' | 'target' | 'limit';
 
 export interface Goal {
@@ -57,14 +52,32 @@ export interface PrayerNote {
   answered?: boolean;
 }
 
+export type ScrollTriggerKey = 'inercia' | 'cansancio' | 'ansiedad' | 'cama';
+
+export interface NightClosure {
+  gratitude: string;
+  tomorrowPriority: string;
+  phoneAway: boolean;
+  completed: boolean;
+}
+
+export interface IfThenRule {
+  id: string;
+  ifTrigger: string;
+  thenAction: string;
+}
+
 export interface DailyRecord {
   date: string; // YYYY-MM-DD
   goalValues: Record<string, number>;
-  completedRoutines: string[]; // RoutineStep IDs
+  completedRoutines: string[];
   intention?: string;
   scrollImpulsesPaused: number;
   focusMinutes: number;
+  blockedMinutes?: number;
   stepsCount?: number;
+  triggerCounts?: Partial<Record<ScrollTriggerKey, number>>;
+  nightClosure?: NightClosure;
 }
 
 export interface KalmaState {
@@ -77,5 +90,9 @@ export interface KalmaState {
   books: BookItem[];
   activeBookId: string | null;
   prayers: PrayerNote[];
+  biblePlansProgress: Record<string, number[]>;
+  activeBiblePlanId: string;
+  ifThenRules: IfThenRule[];
+  blockedApps: string[];
   days: Record<string, DailyRecord>;
 }

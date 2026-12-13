@@ -106,7 +106,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div style={{ fontSize: '0.77rem', color: 'var(--ink-secondary)' }}>
                 {state.theme === 'nordic'
                   ? 'Paleta Nórdica (blanco hueso, azul pizarra y arena)'
-                  : 'Modo Noche Sereno (carbón suave sin luz azul fuerte)'}
+                  : 'Negro Foco AMOLED (negros profundos mate sin distracciones)'}
               </div>
             </div>
             <button
@@ -117,7 +117,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               style={{ flexShrink: 0, padding: '8px 13px' }}
             >
               {state.theme === 'nordic' ? <Moon size={15} /> : <Sun size={15} />}
-              {state.theme === 'nordic' ? 'Modo noche' : 'Modo claro'}
+              {state.theme === 'nordic' ? 'Negro Foco' : 'Modo claro'}
             </button>
           </div>
         </div>

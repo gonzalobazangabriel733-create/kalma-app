@@ -11,10 +11,13 @@ import {
 import type {
   BookItem,
   Goal,
+  IfThenRule,
   KalmaState,
+  NightClosure,
   PrayerNote,
   RoutinePeriod,
   RoutineStep,
+  ScrollTriggerKey,
   TabKey,
 } from './types';
 import {
@@ -29,6 +32,7 @@ import { HoyView } from './components/HoyView';
 import { MetasView } from './components/MetasView';
 import { EspacioView } from './components/EspacioView';
 import { CalmaView } from './components/CalmaView';
+import { WeeklySummaryModal } from './components/WeeklySummaryModal';
 import {
   type BeforeInstallPromptEvent,
   SettingsModal,
@@ -54,6 +58,7 @@ export const App: React.FC = () => {
   const [state, setState] = useState<KalmaState>(() => loadState());
   const [activeTab, setActiveTab] = useState<TabKey>('hoy');
   const [showSettings, setShowSettings] = useState(false);
+  const [showWeeklySummary, setShowWeeklySummary] = useState(false);
   const [autoStartBreathing, setAutoStartBreathing] = useState(false);
   const [installPrompt, setInstallPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
@@ -66,14 +71,14 @@ export const App: React.FC = () => {
     saveState(state);
   }, [state]);
 
-  // Apply Nordic light or Quiet Night theme attribute + meta theme-color
+  // Apply Nordic light or Focus Black AMOLED theme + meta theme-color
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', state.theme);
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
       metaTheme.setAttribute(
         'content',
-        state.theme === 'night' ? '#1F2327' : '#F6F5F0'
+        state.theme === 'night' ? '#08090B' : '#F6F5F0'
       );
     }
   }, [state.theme]);
@@ -88,7 +93,7 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('beforeinstallprompt', handler);
   }, []);
 
-  // Step counter handlers (kept in App so sensor keeps counting across all tabs)
+  // Step counter handlers
   const handleAddSteps = useCallback(
     (deltaSteps: number) => {
       setState((prev) => {
@@ -201,7 +206,6 @@ export const App: React.FC = () => {
         ? rec.completedRoutines.filter((id) => id !== stepId)
         : [...rec.completedRoutines, stepId];
 
-      // If routine step is linked to a binary check goal, sync it automatically
       const step = prev.routines.find((r) => r.id === stepId);
       const nextGoalValues = { ...rec.goalValues };
       if (step?.linkedGoalId) {
@@ -241,12 +245,10 @@ export const App: React.FC = () => {
           periodMap.delete(id);
         }
       }
-      // Keep any remaining items just in case
       for (const leftover of periodMap.values()) {
         reorderedForPeriod.push(leftover);
       }
 
-      // Preserve relative order cleanly across periods
       let cursor = 0;
       const nextRoutines = prev.routines.map((r) => {
         if (r.period !== period) return r;
@@ -299,7 +301,55 @@ export const App: React.FC = () => {
     });
   };
 
-  // Goal handlers (keep stepCount synced if user modifies the steps goal from MetasView)
+  // Night Closure handler
+  const handleCompleteNightClosure = (closure: NightClosure) => {
+    const tomorrowISO = getTodayISO(1);
+    setState((prev) => {
+      const rec = ensureDayRecord(prev, todayISO);
+      const tomorrowRec = ensureDayRecord(prev, tomorrowISO);
+      const nextGoalValues = { ...rec.goalValues };
+
+      if (closure.phoneAway) {
+        const sleepGoal = prev.goals.find((g) => g.id === 'goal-disciplina');
+        if (sleepGoal) {
+          nextGoalValues[sleepGoal.id] = 1;
+        }
+      }
+
+      const nextPrayers =
+        closure.gratitude.length > 0
+          ? [
+              {
+                id: `pray-night-${Date.now()}`,
+                date: todayISO,
+                type: 'gratitud' as const,
+                text: closure.gratitude,
+              },
+              ...prev.prayers,
+            ]
+          : prev.prayers;
+
+      return {
+        ...prev,
+        theme: 'night', // Switch automatically into Focus Black AMOLED for restful night
+        prayers: nextPrayers,
+        days: {
+          ...prev.days,
+          [todayISO]: {
+            ...rec,
+            goalValues: nextGoalValues,
+            nightClosure: closure,
+          },
+          [tomorrowISO]: {
+            ...tomorrowRec,
+            intention: closure.tomorrowPriority || tomorrowRec.intention,
+          },
+        },
+      };
+    });
+  };
+
+  // Goal handlers
   const handleUpdateGoalValue = (goalId: string, delta: number) => {
     setState((prev) => {
       const rec = ensureDayRecord(prev, todayISO);
@@ -350,7 +400,7 @@ export const App: React.FC = () => {
     }));
   };
 
-  // Reading & Devotional handlers
+  // Reading, Bible Plans & Devotional handlers
   const handleAddPagesToBook = (bookId: string, pages: number) => {
     setState((prev) => {
       const nextBooks = prev.books.map((b) => {
@@ -474,10 +524,61 @@ export const App: React.FC = () => {
     });
   };
 
-  // Focus & Anti-Scroll handlers
-  const handleRecordScrollImpulsePaused = () => {
+  const handleSelectBiblePlan = (planId: string) => {
+    setState((prev) => ({
+      ...prev,
+      activeBiblePlanId: planId,
+    }));
+  };
+
+  const handleToggleBiblePlanStep = (planId: string, stepNumber: number) => {
+    setState((prev) => {
+      const currentList = prev.biblePlansProgress?.[planId] ?? [];
+      const exists = currentList.includes(stepNumber);
+      const nextList = exists
+        ? currentList.filter((n) => n !== stepNumber)
+        : [...currentList, stepNumber].sort((a, b) => a - b);
+
+      // When completing a Bible plan chapter, also credit today's spiritual goal
+      const rec = ensureDayRecord(prev, todayISO);
+      const nextGoalValues = { ...rec.goalValues };
+      if (!exists) {
+        const spiritualGoal = prev.goals.find(
+          (g) => !g.archived && g.category === 'espiritual'
+        );
+        if (spiritualGoal) {
+          nextGoalValues[spiritualGoal.id] =
+            spiritualGoal.kind === 'check'
+              ? 1
+              : (nextGoalValues[spiritualGoal.id] ?? 0) + 1;
+        }
+      }
+
+      return {
+        ...prev,
+        biblePlansProgress: {
+          ...prev.biblePlansProgress,
+          [planId]: nextList,
+        },
+        days: {
+          ...prev.days,
+          [todayISO]: {
+            ...rec,
+            goalValues: nextGoalValues,
+          },
+        },
+      };
+    });
+  };
+
+  // Focus, Blocker, Anti-Scroll Triggers & If-Then Rules handlers
+  const handleRecordScrollImpulsePaused = (trigger?: ScrollTriggerKey) => {
     setState((prev) => {
       const rec = ensureDayRecord(prev, todayISO);
+      const nextTriggers = { ...(rec.triggerCounts ?? {}) };
+      if (trigger) {
+        nextTriggers[trigger] = (nextTriggers[trigger] ?? 0) + 1;
+      }
       return {
         ...prev,
         days: {
@@ -485,6 +586,7 @@ export const App: React.FC = () => {
           [todayISO]: {
             ...rec,
             scrollImpulsesPaused: rec.scrollImpulsesPaused + 1,
+            triggerCounts: nextTriggers,
           },
         },
       };
@@ -510,9 +612,63 @@ export const App: React.FC = () => {
     [todayISO]
   );
 
+  const handleRecordBlockedMinutes = useCallback(
+    (minutes: number) => {
+      setState((prev) => {
+        const rec = ensureDayRecord(prev, todayISO);
+        return {
+          ...prev,
+          days: {
+            ...prev.days,
+            [todayISO]: {
+              ...rec,
+              blockedMinutes: (rec.blockedMinutes ?? 0) + minutes,
+            },
+          },
+        };
+      });
+    },
+    [todayISO]
+  );
+
+  const handleAddBlockedApp = (appName: string) => {
+    setState((prev) => {
+      if (prev.blockedApps.includes(appName)) return prev;
+      return {
+        ...prev,
+        blockedApps: [...prev.blockedApps, appName],
+      };
+    });
+  };
+
+  const handleAddIfThenRule = (ifTrigger: string, thenAction: string) => {
+    const rule: IfThenRule = {
+      id: `rule-${Date.now()}`,
+      ifTrigger,
+      thenAction,
+    };
+    setState((prev) => ({
+      ...prev,
+      ifThenRules: [rule, ...prev.ifThenRules],
+    }));
+  };
+
+  const handleDeleteIfThenRule = (ruleId: string) => {
+    setState((prev) => ({
+      ...prev,
+      ifThenRules: prev.ifThenRules.filter((r) => r.id !== ruleId),
+    }));
+  };
+
+  const resetScrollTop = () => {
+    document.querySelector('.screen-content')?.scrollTo({ top: 0 });
+    window.scrollTo({ top: 0 });
+  };
+
   const openAntiScrollRescue = () => {
-    setAutoStartBreathing(true);
+    setAutoStartBreathing(false);
     setActiveTab('calma');
+    resetScrollTop();
   };
 
   const handleTabSwitch = (tab: TabKey) => {
@@ -520,6 +676,7 @@ export const App: React.FC = () => {
       setAutoStartBreathing(false);
     }
     setActiveTab(tab);
+    resetScrollTop();
   };
 
   return (
@@ -535,10 +692,10 @@ export const App: React.FC = () => {
             <button
               id="btn-header-theme"
               type="button"
-              aria-label="Cambiar modo de luz"
+              aria-label="Cambiar entre Blanco Nórdico y Negro Foco"
               onClick={handleToggleTheme}
               className="icon-btn"
-              title="Cambiar entre Blanco Nórdico y Descanso Nocturno"
+              title="Cambiar entre Blanco Nórdico y Negro Foco AMOLED"
             >
               {state.theme === 'nordic' ? <Moon size={17} /> : <Sun size={17} />}
             </button>
@@ -616,6 +773,8 @@ export const App: React.FC = () => {
               onQuickGoalDelta={handleUpdateGoalValue}
               onNavigateTab={handleTabSwitch}
               onOpenAntiScrollPause={openAntiScrollRescue}
+              onOpenWeeklySummary={() => setShowWeeklySummary(true)}
+              onCompleteNightClosure={handleCompleteNightClosure}
             />
           )}
 
@@ -641,15 +800,23 @@ export const App: React.FC = () => {
               onTogglePrayerAnswered={handleTogglePrayerAnswered}
               onDeletePrayer={handleDeletePrayer}
               onMarkSpiritualGoalDone={handleMarkSpiritualGoalDone}
+              onSelectBiblePlan={handleSelectBiblePlan}
+              onToggleBiblePlanStep={handleToggleBiblePlanStep}
             />
           )}
 
           {activeTab === 'calma' && (
             <CalmaView
               todayRecord={todayRecord}
+              blockedApps={state.blockedApps}
+              ifThenRules={state.ifThenRules}
               autoStartBreathing={autoStartBreathing}
               onRecordScrollImpulsePaused={handleRecordScrollImpulsePaused}
               onRecordFocusMinutes={handleRecordFocusMinutes}
+              onRecordBlockedMinutes={handleRecordBlockedMinutes}
+              onAddBlockedApp={handleAddBlockedApp}
+              onAddIfThenRule={handleAddIfThenRule}
+              onDeleteIfThenRule={handleDeleteIfThenRule}
             />
           )}
         </main>
@@ -706,6 +873,13 @@ export const App: React.FC = () => {
             <span>Calma</span>
           </button>
         </nav>
+
+        {showWeeklySummary && (
+          <WeeklySummaryModal
+            state={state}
+            onClose={() => setShowWeeklySummary(false)}
+          />
+        )}
 
         {showSettings && (
           <SettingsModal

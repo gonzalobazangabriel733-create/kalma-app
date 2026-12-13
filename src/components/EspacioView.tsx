@@ -4,13 +4,18 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Compass,
   Heart,
   Plus,
   Sparkles,
   Trash2,
 } from 'lucide-react';
 import type { BookItem, DailyRecord, KalmaState, PrayerNote } from '../types';
-import { DEVOTIONAL_PASSAGES, getPassageForToday } from '../store';
+import {
+  BIBLE_PLANS,
+  DEVOTIONAL_PASSAGES,
+  getPassageForToday,
+} from '../store';
 
 interface EspacioViewProps {
   state: KalmaState;
@@ -23,6 +28,8 @@ interface EspacioViewProps {
   onTogglePrayerAnswered: (prayerId: string) => void;
   onDeletePrayer: (prayerId: string) => void;
   onMarkSpiritualGoalDone: () => void;
+  onSelectBiblePlan: (planId: string) => void;
+  onToggleBiblePlanStep: (planId: string, stepNumber: number) => void;
 }
 
 export const EspacioView: React.FC<EspacioViewProps> = ({
@@ -36,6 +43,8 @@ export const EspacioView: React.FC<EspacioViewProps> = ({
   onTogglePrayerAnswered,
   onDeletePrayer,
   onMarkSpiritualGoalDone,
+  onSelectBiblePlan,
+  onToggleBiblePlanStep,
 }) => {
   const [subTab, setSubTab] = useState<'dios' | 'lectura'>('dios');
 
@@ -43,11 +52,14 @@ export const EspacioView: React.FC<EspacioViewProps> = ({
   const defaultPassage = getPassageForToday();
   const initialIdx = Math.max(
     0,
-    DEVOTIONAL_PASSAGES.findIndex((p) => p.reference === defaultPassage.reference)
+    DEVOTIONAL_PASSAGES.findIndex(
+      (p) => p.reference === defaultPassage.reference
+    )
   );
   const [passageIdx, setPassageIdx] = useState(initialIdx);
   const [noteType, setNoteType] = useState<PrayerNote['type']>('oracion');
   const [noteText, setNoteText] = useState('');
+  const [showPlanGrid, setShowPlanGrid] = useState(false);
 
   // Book form state
   const [showNewBook, setShowNewBook] = useState(false);
@@ -57,6 +69,17 @@ export const EspacioView: React.FC<EspacioViewProps> = ({
 
   const passage = DEVOTIONAL_PASSAGES[passageIdx];
   const spiritualGoalDone = (todayRecord.goalValues['goal-dios'] ?? 0) >= 1;
+
+  // Active Bible Reading Plan
+  const activePlan =
+    BIBLE_PLANS.find((p) => p.id === state.activeBiblePlanId) ?? BIBLE_PLANS[0];
+  const completedPlanSteps = state.biblePlansProgress?.[activePlan.id] ?? [];
+  const nextPlanStep =
+    activePlan.steps.find((s) => !completedPlanSteps.includes(s.stepNumber)) ??
+    activePlan.steps[activePlan.steps.length - 1];
+  const planPct = Math.round(
+    (completedPlanSteps.length / activePlan.steps.length) * 100
+  );
 
   const activeBook: BookItem | undefined =
     state.books.find((b) => b.id === state.activeBookId) ?? state.books[0];
@@ -82,7 +105,11 @@ export const EspacioView: React.FC<EspacioViewProps> = ({
   return (
     <>
       {/* Selector Buscar a Dios / Lectura */}
-      <div className="segmented-bar" role="tablist" aria-label="Secciones de Espacio Interior">
+      <div
+        className="segmented-bar"
+        role="tablist"
+        aria-label="Secciones de Espacio Interior"
+      >
         <button
           id="subtab-dios"
           type="button"
@@ -125,7 +152,9 @@ export const EspacioView: React.FC<EspacioViewProps> = ({
                   aria-label="Pasaje anterior"
                   onClick={() =>
                     setPassageIdx(
-                      (i) => (i - 1 + DEVOTIONAL_PASSAGES.length) % DEVOTIONAL_PASSAGES.length
+                      (i) =>
+                        (i - 1 + DEVOTIONAL_PASSAGES.length) %
+                        DEVOTIONAL_PASSAGES.length
                     )
                   }
                   className="icon-btn"
@@ -163,9 +192,19 @@ export const EspacioView: React.FC<EspacioViewProps> = ({
 
             <div
               className="sand-banner"
-              style={{ marginTop: '14px', padding: '11px 13px', fontSize: '0.82rem' }}
+              style={{
+                marginTop: '14px',
+                padding: '11px 13px',
+                fontSize: '0.82rem',
+              }}
             >
-              <strong style={{ display: 'block', marginBottom: '3px', color: 'var(--ink-charcoal)' }}>
+              <strong
+                style={{
+                  display: 'block',
+                  marginBottom: '3px',
+                  color: 'var(--ink-charcoal)',
+                }}
+              >
                 Para meditar hoy:
               </strong>
               <span style={{ color: 'var(--ink-secondary)', lineHeight: 1.45 }}>
@@ -187,8 +226,168 @@ export const EspacioView: React.FC<EspacioViewProps> = ({
             </button>
           </section>
 
+          {/* PLANES GUIADOS DE LECTURA BÍBLICA (SIN FECHAS NI CULPA) */}
+          <section
+            className="nordic-card"
+            aria-label="Planes guiados de lectura bíblica"
+          >
+            <div className="section-header">
+              <h2
+                className="section-title"
+                style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
+              >
+                <Compass size={16} color="var(--slate)" />
+                Planes bíblicos paso a paso
+              </h2>
+              <span className="section-meta">
+                {completedPlanSteps.length}/{activePlan.steps.length} ({planPct}%)
+              </span>
+            </div>
+
+            <div className="pill-strip" style={{ marginBottom: '12px' }}>
+              {BIBLE_PLANS.map((plan) => (
+                <button
+                  key={plan.id}
+                  id={`btn-plan-${plan.id}`}
+                  type="button"
+                  onClick={() => onSelectBiblePlan(plan.id)}
+                  className={`filter-pill ${
+                    activePlan.id === plan.id ? 'active' : ''
+                  }`}
+                >
+                  {plan.title}
+                </button>
+              ))}
+            </div>
+
+            <div className="progress-track" style={{ marginBottom: '12px' }}>
+              <div
+                className={`progress-fill ${planPct === 100 ? 'done' : ''}`}
+                style={{ width: `${planPct}%` }}
+              />
+            </div>
+
+            <div
+              style={{
+                padding: '12px 13px',
+                borderRadius: 'var(--radius-sm)',
+                backgroundColor: 'var(--bg-page)',
+                border: '1px solid var(--border-hairline)',
+                marginBottom: '10px',
+              }}
+            >
+              <div
+                style={{
+                  fontSize: '0.72rem',
+                  fontWeight: 600,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.04em',
+                  color: 'var(--slate)',
+                }}
+              >
+                {completedPlanSteps.length === activePlan.steps.length
+                  ? 'Plan completado'
+                  : `Siguiente lectura • Paso ${nextPlanStep.stepNumber}`}
+              </div>
+              <div
+                style={{
+                  fontFamily: 'var(--font-serif)',
+                  fontSize: '1.15rem',
+                  fontWeight: 500,
+                  marginTop: '3px',
+                  color: 'var(--ink-charcoal)',
+                }}
+              >
+                {nextPlanStep.reference}
+              </div>
+              <div
+                style={{
+                  fontSize: '0.8rem',
+                  color: 'var(--ink-secondary)',
+                  marginTop: '3px',
+                }}
+              >
+                {nextPlanStep.focus}
+              </div>
+
+              {completedPlanSteps.length < activePlan.steps.length && (
+                <button
+                  id="btn-complete-next-bible-step"
+                  type="button"
+                  onClick={() =>
+                    onToggleBiblePlanStep(activePlan.id, nextPlanStep.stepNumber)
+                  }
+                  className="btn-slate-tint"
+                  style={{ marginTop: '10px', width: '100%' }}
+                >
+                  <Check size={15} />
+                  Marcar {nextPlanStep.reference} como leído
+                </button>
+              )}
+            </div>
+
+            <button
+              id="btn-toggle-bible-grid"
+              type="button"
+              onClick={() => setShowPlanGrid((v) => !v)}
+              style={{
+                fontSize: '0.76rem',
+                fontWeight: 600,
+                color: 'var(--ink-muted)',
+              }}
+            >
+              {showPlanGrid
+                ? 'Ocultar lista de capítulos ↑'
+                : 'Ver todos los capítulos del plan ↓'}
+            </button>
+
+            {showPlanGrid && (
+              <div
+                style={{
+                  marginTop: '10px',
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(7, 1fr)',
+                  gap: '6px',
+                }}
+              >
+                {activePlan.steps.map((st) => {
+                  const done = completedPlanSteps.includes(st.stepNumber);
+                  return (
+                    <button
+                      key={st.stepNumber}
+                      type="button"
+                      title={`${st.reference}: ${st.focus}`}
+                      onClick={() =>
+                        onToggleBiblePlanStep(activePlan.id, st.stepNumber)
+                      }
+                      className="tabular"
+                      style={{
+                        height: '32px',
+                        borderRadius: '8px',
+                        fontSize: '0.75rem',
+                        fontWeight: 600,
+                        backgroundColor: done
+                          ? 'var(--lichen-tint)'
+                          : 'var(--bg-page)',
+                        color: done ? 'var(--lichen)' : 'var(--ink-secondary)',
+                        border: `1px solid ${
+                          done ? 'var(--lichen-border)' : 'var(--border-hairline)'
+                        }`,
+                      }}
+                    >
+                      {st.stepNumber}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
           {/* Cuaderno de Oración, Gratitud y Reflexión */}
-          <section className="nordic-card" aria-label="Diario de oración y gratitud">
+          <section
+            className="nordic-card"
+            aria-label="Diario de oración y gratitud"
+          >
             <h2 className="section-title" style={{ marginBottom: '4px' }}>
               Cuaderno de oración y gratitud
             </h2>
@@ -209,7 +408,7 @@ export const EspacioView: React.FC<EspacioViewProps> = ({
               <div className="segmented-bar">
                 {(
                   [
-                    { key: 'oracion', label: 'Motivo de oración' },
+                    { key: 'oracion', label: 'Oración' },
                     { key: 'gratitud', label: 'Gratitud' },
                     { key: 'reflexion', label: 'Reflexión' },
                   ] as const
@@ -246,7 +445,6 @@ export const EspacioView: React.FC<EspacioViewProps> = ({
               </button>
             </form>
 
-            {/* Lista de notas espirituales */}
             <div
               style={{
                 marginTop: '16px',
@@ -265,7 +463,9 @@ export const EspacioView: React.FC<EspacioViewProps> = ({
                       ? 'var(--lichen-tint)'
                       : 'var(--bg-page)',
                     border: `1px solid ${
-                      item.answered ? 'var(--lichen-border)' : 'var(--border-hairline)'
+                      item.answered
+                        ? 'var(--lichen-border)'
+                        : 'var(--border-hairline)'
                     }`,
                   }}
                 >
@@ -294,7 +494,9 @@ export const EspacioView: React.FC<EspacioViewProps> = ({
                         ? 'Gratitud'
                         : 'Reflexión'}
                     </span>
-                    <span style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
+                    <span
+                      style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}
+                    >
                       {item.date}
                     </span>
                   </div>
@@ -310,7 +512,13 @@ export const EspacioView: React.FC<EspacioViewProps> = ({
                     {item.text}
                   </p>
 
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                    }}
+                  >
                     {item.type === 'oracion' ? (
                       <button
                         type="button"
@@ -318,7 +526,9 @@ export const EspacioView: React.FC<EspacioViewProps> = ({
                         style={{
                           fontSize: '0.75rem',
                           fontWeight: 600,
-                          color: item.answered ? 'var(--lichen)' : 'var(--slate)',
+                          color: item.answered
+                            ? 'var(--lichen)'
+                            : 'var(--slate)',
                         }}
                       >
                         {item.answered ? '✓ Respondida' : 'Marcar como respondida'}
@@ -350,7 +560,11 @@ export const EspacioView: React.FC<EspacioViewProps> = ({
                 <span className="section-meta">
                   {Math.min(
                     100,
-                    Math.round((activeBook.currentPage / Math.max(1, activeBook.totalPages)) * 100)
+                    Math.round(
+                      (activeBook.currentPage /
+                        Math.max(1, activeBook.totalPages)) *
+                        100
+                    )
                   )}
                   % completado
                 </span>
@@ -376,14 +590,19 @@ export const EspacioView: React.FC<EspacioViewProps> = ({
                 {activeBook.author}
               </div>
 
-              <div className="progress-track" style={{ marginBottom: '10px', height: '8px' }}>
+              <div
+                className="progress-track"
+                style={{ marginBottom: '10px', height: '8px' }}
+              >
                 <div
                   className={`progress-fill ${activeBook.completed ? 'done' : ''}`}
                   style={{
                     width: `${Math.min(
                       100,
                       Math.round(
-                        (activeBook.currentPage / Math.max(1, activeBook.totalPages)) * 100
+                        (activeBook.currentPage /
+                          Math.max(1, activeBook.totalPages)) *
+                          100
                       )
                     )}%`,
                   }}
@@ -398,7 +617,10 @@ export const EspacioView: React.FC<EspacioViewProps> = ({
                   marginBottom: '14px',
                 }}
               >
-                <span className="tabular" style={{ fontSize: '0.84rem', fontWeight: 600 }}>
+                <span
+                  className="tabular"
+                  style={{ fontSize: '0.84rem', fontWeight: 600 }}
+                >
                   Página {activeBook.currentPage} de {activeBook.totalPages}
                 </span>
                 <span style={{ fontSize: '0.75rem', color: 'var(--ink-muted)' }}>
@@ -406,7 +628,13 @@ export const EspacioView: React.FC<EspacioViewProps> = ({
                 </span>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px' }}>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: '1fr 1fr 1fr',
+                  gap: '8px',
+                }}
+              >
                 <button
                   id="btn-read-plus-2"
                   type="button"
@@ -442,7 +670,9 @@ export const EspacioView: React.FC<EspacioViewProps> = ({
                   className="form-textarea"
                   placeholder="Anotá frases o aprendizajes que no quieras olvidar..."
                   value={activeBook.notes}
-                  onChange={(e) => onUpdateBookNotes(activeBook.id, e.target.value)}
+                  onChange={(e) =>
+                    onUpdateBookNotes(activeBook.id, e.target.value)
+                  }
                 />
               </div>
             </section>
@@ -456,7 +686,11 @@ export const EspacioView: React.FC<EspacioViewProps> = ({
                 id="btn-toggle-new-book"
                 type="button"
                 onClick={() => setShowNewBook((v) => !v)}
-                style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--slate)' }}
+                style={{
+                  fontSize: '0.78rem',
+                  fontWeight: 600,
+                  color: 'var(--slate)',
+                }}
               >
                 {showNewBook ? 'Cancelar' : '+ Nuevo libro'}
               </button>
@@ -483,7 +717,13 @@ export const EspacioView: React.FC<EspacioViewProps> = ({
                   onChange={(e) => setBookTitle(e.target.value)}
                   required
                 />
-                <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr', gap: '8px' }}>
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: '1.4fr 1fr',
+                    gap: '8px',
+                  }}
+                >
                   <input
                     id="input-book-author"
                     type="text"
@@ -502,7 +742,11 @@ export const EspacioView: React.FC<EspacioViewProps> = ({
                     onChange={(e) => setBookTotalPages(e.target.value)}
                   />
                 </div>
-                <button id="btn-save-new-book" type="submit" className="btn-primary">
+                <button
+                  id="btn-save-new-book"
+                  type="submit"
+                  className="btn-primary"
+                >
                   Empezar este libro
                 </button>
               </form>
@@ -518,15 +762,24 @@ export const EspacioView: React.FC<EspacioViewProps> = ({
                     onClick={() => onSelectActiveBook(book.id)}
                     className="check-row"
                     style={{
-                      borderColor: isSelected ? 'var(--slate)' : 'var(--border-hairline)',
-                      backgroundColor: isSelected ? 'var(--slate-tint)' : 'var(--bg-page)',
+                      borderColor: isSelected
+                        ? 'var(--slate)'
+                        : 'var(--border-hairline)',
+                      backgroundColor: isSelected
+                        ? 'var(--slate-tint)'
+                        : 'var(--bg-page)',
                     }}
                   >
                     <div style={{ flex: 1 }}>
                       <div style={{ fontSize: '0.88rem', fontWeight: 600 }}>
                         {book.title}
                       </div>
-                      <div style={{ fontSize: '0.75rem', color: 'var(--ink-secondary)' }}>
+                      <div
+                        style={{
+                          fontSize: '0.75rem',
+                          color: 'var(--ink-secondary)',
+                        }}
+                      >
                         {book.author} •{' '}
                         <span className="tabular">
                           {book.currentPage}/{book.totalPages} págs

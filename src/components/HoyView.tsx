@@ -1,10 +1,12 @@
 import React, { useRef, useState } from 'react';
 import {
+  BarChart3,
   Check,
   Flame,
   Moon,
   Plus,
   ShieldAlert,
+  ShieldCheck,
   Sparkles,
   Sun,
   Sunrise,
@@ -14,6 +16,7 @@ import type {
   DailyRecord,
   Goal,
   KalmaState,
+  NightClosure,
   RoutinePeriod,
   RoutineStep,
   TabKey,
@@ -24,6 +27,7 @@ import {
   calculateDisciplineStreak,
   getLast7Days,
   getPassageForToday,
+  getTwoDayRuleStatus,
   hasDayActivity,
   isGoalMet,
 } from '../store';
@@ -43,12 +47,18 @@ interface HoyViewProps {
   onUpdateStepGoal: (newGoal: number) => void;
   onToggleRoutine: (stepId: string) => void;
   onReorderPeriodRoutines: (period: RoutinePeriod, orderedIds: string[]) => void;
-  onAddRoutineStep: (period: RoutinePeriod, title: string, durationHint: string) => void;
+  onAddRoutineStep: (
+    period: RoutinePeriod,
+    title: string,
+    durationHint: string
+  ) => void;
   onDeleteRoutineStep: (stepId: string) => void;
   onUpdateIntention: (text: string) => void;
   onQuickGoalDelta: (goalId: string, delta: number) => void;
   onNavigateTab: (tab: TabKey) => void;
   onOpenAntiScrollPause: () => void;
+  onOpenWeeklySummary: () => void;
+  onCompleteNightClosure: (closure: NightClosure) => void;
 }
 
 const PERIOD_INFO: Record<
@@ -109,6 +119,8 @@ export const HoyView: React.FC<HoyViewProps> = ({
   onQuickGoalDelta,
   onNavigateTab,
   onOpenAntiScrollPause,
+  onOpenWeeklySummary,
+  onCompleteNightClosure,
 }) => {
   const currentHour = new Date().getHours();
   const initialPeriod: RoutinePeriod =
@@ -121,13 +133,28 @@ export const HoyView: React.FC<HoyViewProps> = ({
   const [editRoutineMode, setEditRoutineMode] = useState(false);
   const [draggingId, setDraggingId] = useState<string | null>(null);
 
+  // Night Closure state (auto-open in evening >= 20h if not yet completed)
+  const existingClosure = todayRecord.nightClosure;
+  const [showNightClosure, setShowNightClosure] = useState(
+    currentHour >= 20 && !existingClosure?.completed
+  );
+  const [gratitudeText, setGratitudeText] = useState(
+    existingClosure?.gratitude ?? ''
+  );
+  const [tomorrowText, setTomorrowText] = useState(
+    existingClosure?.tomorrowPriority ?? ''
+  );
+  const [phoneAwayChecked, setPhoneAwayChecked] = useState(
+    existingClosure?.phoneAway ?? true
+  );
+
   const listContainerRef = useRef<HTMLDivElement | null>(null);
 
   const passage = getPassageForToday();
   const streak = calculateDisciplineStreak(state);
+  const twoDay = getTwoDayRuleStatus(state);
   const weekDays = getLast7Days();
 
-  // Exclude step goal from bottom quick-goals list since it has its dedicated StepCounterCard
   const activeGoals = state.goals.filter(
     (g) => !g.archived && g.id !== STEP_GOAL_ID && g.unit !== 'pasos'
   );
@@ -142,7 +169,6 @@ export const HoyView: React.FC<HoyViewProps> = ({
     (r) => r.period === activePeriod
   );
 
-  // Pending items stay at top in user's custom order; completed items sink to the bottom
   const pendingSteps = periodSteps.filter(
     (s) => !todayRecord.completedRoutines.includes(s.id)
   );
@@ -162,12 +188,24 @@ export const HoyView: React.FC<HoyViewProps> = ({
     setShowAddStep(false);
   };
 
+  const handleNightClosureSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    onCompleteNightClosure({
+      gratitude: gratitudeText.trim(),
+      tomorrowPriority: tomorrowText.trim(),
+      phoneAway: phoneAwayChecked,
+      completed: true,
+    });
+    setShowNightClosure(false);
+  };
+
   const swapWithinGroup = (
     group: 'pending' | 'completed',
     fromIdx: number,
     toIdx: number
   ) => {
-    const targetList = group === 'pending' ? [...pendingSteps] : [...completedSteps];
+    const targetList =
+      group === 'pending' ? [...pendingSteps] : [...completedSteps];
     if (toIdx < 0 || toIdx >= targetList.length || fromIdx === toIdx) return;
 
     const [moved] = targetList.splice(fromIdx, 1);
@@ -193,7 +231,7 @@ export const HoyView: React.FC<HoyViewProps> = ({
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {
-      // Synthetic pointer events may skip capture
+      // Synthetic pointer events
     }
     setDraggingId(stepId);
     if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
@@ -327,7 +365,7 @@ export const HoyView: React.FC<HoyViewProps> = ({
 
   return (
     <>
-      {/* Tarjeta de Enfoque Diario + Racha y Semana */}
+      {/* Tarjeta de Enfoque Diario + Racha + Regla "Nunca fallar 2 días seguidos" + Balance Semanal */}
       <section className="nordic-card" aria-label="Resumen de disciplina">
         <div
           style={{
@@ -351,7 +389,7 @@ export const HoyView: React.FC<HoyViewProps> = ({
             </span>
             <div
               style={{
-                fontSize: '1.1rem',
+                fontSize: '1.08rem',
                 fontWeight: 600,
                 marginTop: '2px',
                 color: 'var(--ink-charcoal)',
@@ -402,6 +440,60 @@ export const HoyView: React.FC<HoyViewProps> = ({
               </div>
             );
           })}
+        </div>
+
+        {/* Regla "Nunca fallar dos días seguidos" + Botón Balance 7 días */}
+        <div
+          style={{
+            marginTop: '12px',
+            paddingTop: '11px',
+            borderTop: '1px solid var(--border-hairline)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '8px',
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              fontSize: '0.75rem',
+              color: twoDay.isRecoveryDay
+                ? twoDay.recoveryProtectedToday
+                  ? 'var(--lichen)'
+                  : 'var(--clay)'
+                : 'var(--ink-secondary)',
+              fontWeight: twoDay.isRecoveryDay ? 600 : 500,
+              minWidth: 0,
+            }}
+          >
+            <ShieldCheck size={14} style={{ flexShrink: 0 }} />
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              {twoDay.isRecoveryDay
+                ? twoDay.recoveryProtectedToday
+                  ? 'Recuperación cumplida (sin fallar 2 días)'
+                  : 'Día de recuperación: no falles 2 seguidos'
+                : 'Regla activa: nunca fallar 2 días seguidos'}
+            </span>
+          </div>
+
+          <button
+            id="btn-open-weekly-summary"
+            type="button"
+            onClick={onOpenWeeklySummary}
+            className="btn-soft"
+            style={{
+              padding: '5px 10px',
+              fontSize: '0.74rem',
+              flexShrink: 0,
+              whiteSpace: 'nowrap',
+            }}
+          >
+            <BarChart3 size={13} />
+            Balance 7d
+          </button>
         </div>
       </section>
 
@@ -563,12 +655,12 @@ export const HoyView: React.FC<HoyViewProps> = ({
         onUpdateStepGoal={onUpdateStepGoal}
       />
 
-      {/* Botón Sereno de Rescate Anti-Scroll */}
+      {/* Botón Sereno de Rescate Anti-Scroll / Bloqueo Negro */}
       <button
         id="btn-quick-antiscroll"
         type="button"
         onClick={onOpenAntiScrollPause}
-        className="sand-banner"
+        className="focus-black-card"
         style={{
           display: 'flex',
           alignItems: 'center',
@@ -576,6 +668,7 @@ export const HoyView: React.FC<HoyViewProps> = ({
           gap: '12px',
           textAlign: 'left',
           width: '100%',
+          padding: '14px 16px',
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
@@ -584,12 +677,12 @@ export const HoyView: React.FC<HoyViewProps> = ({
               width: '38px',
               height: '38px',
               borderRadius: '11px',
-              backgroundColor: 'var(--bg-surface)',
-              border: '1px solid var(--border-defined)',
+              backgroundColor: '#161A20',
+              border: '1px solid #282E37',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              color: 'var(--slate)',
+              color: '#F0EEE9',
               flexShrink: 0,
             }}
           >
@@ -600,18 +693,28 @@ export const HoyView: React.FC<HoyViewProps> = ({
               style={{
                 fontSize: '0.88rem',
                 fontWeight: 600,
-                color: 'var(--ink-charcoal)',
+                color: '#F0EEE9',
               }}
             >
-              ¿Sentís impulso de abrir redes?
+              ¿Impulso de abrir IG o redes?
             </div>
-            <div style={{ fontSize: '0.76rem', color: 'var(--ink-secondary)' }}>
-              Tocá acá para hacer una pausa de 30 seg y recuperar el foco
+            <div style={{ fontSize: '0.75rem', color: '#9BA2AA' }}>
+              Activá el Bloqueo Negro de Foco o hacé una pausa de 30 seg
             </div>
           </div>
         </div>
         {todayRecord.scrollImpulsesPaused > 0 && (
-          <span className="quiet-badge slate tabular">
+          <span
+            className="tabular"
+            style={{
+              padding: '3px 9px',
+              borderRadius: '999px',
+              fontSize: '0.72rem',
+              fontWeight: 600,
+              backgroundColor: '#1B231E',
+              color: '#98B4A1',
+            }}
+          >
             +{todayRecord.scrollImpulsesPaused}
           </span>
         )}
@@ -645,7 +748,7 @@ export const HoyView: React.FC<HoyViewProps> = ({
               color: 'var(--slate)',
             }}
           >
-            Orar / anotar →
+            Planes y oración →
           </button>
         </div>
         <p className="serif-quote">“{passage.text}”</p>
@@ -678,6 +781,115 @@ export const HoyView: React.FC<HoyViewProps> = ({
           value={todayRecord.intention ?? ''}
           onChange={(e) => onUpdateIntention(e.target.value)}
         />
+      </section>
+
+      {/* RITUAL DE CIERRE NOCTURNO DE 90 SEGUNDOS */}
+      <section
+        id="section-night-closure"
+        className="nordic-card"
+        aria-label="Ritual de cierre nocturno"
+      >
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '8px',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <Moon size={16} color="var(--slate)" />
+            <div>
+              <h2 className="section-title">Cierre nocturno (90 seg)</h2>
+              <div style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
+                {existingClosure?.completed
+                  ? 'Día cerrado en paz • Celular fuera de la cama'
+                  : 'Evitá el scroll nocturno y prepará mañana'}
+              </div>
+            </div>
+          </div>
+
+          <button
+            id="btn-toggle-night-closure"
+            type="button"
+            onClick={() => setShowNightClosure((v) => !v)}
+            className={existingClosure?.completed ? 'btn-slate-tint' : 'btn-soft'}
+            style={{ padding: '6px 11px', fontSize: '0.76rem' }}
+          >
+            {showNightClosure
+              ? 'Cerrar'
+              : existingClosure?.completed
+              ? '✓ Hecho'
+              : 'Iniciar'}
+          </button>
+        </div>
+
+        {showNightClosure && (
+          <form
+            onSubmit={handleNightClosureSubmit}
+            style={{
+              marginTop: '14px',
+              paddingTop: '12px',
+              borderTop: '1px solid var(--border-hairline)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '10px',
+            }}
+          >
+            <div className="form-field">
+              <label className="form-label" htmlFor="input-night-gratitude">
+                1. Gratitud: ¿Dónde viste a Dios o qué agradecés hoy?
+              </label>
+              <input
+                id="input-night-gratitude"
+                type="text"
+                className="form-input"
+                placeholder="Un motivo simple de gratitud del día..."
+                value={gratitudeText}
+                onChange={(e) => setGratitudeText(e.target.value)}
+              />
+            </div>
+
+            <div className="form-field">
+              <label className="form-label" htmlFor="input-night-tomorrow">
+                2. ¿Cuál es tu prioridad principal para mañana?
+              </label>
+              <input
+                id="input-night-tomorrow"
+                type="text"
+                className="form-input"
+                placeholder="Se cargará automáticamente como enfoque de mañana..."
+                value={tomorrowText}
+                onChange={(e) => setTomorrowText(e.target.value)}
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setPhoneAwayChecked((v) => !v)}
+              className={`check-row ${phoneAwayChecked ? 'completed' : ''}`}
+            >
+              <span className="check-circle">
+                <Check size={13} strokeWidth={2.8} />
+              </span>
+              <span
+                className="check-label"
+                style={{ textDecoration: 'none' }}
+              >
+                Dejo el celular cargando lejos de la cama
+              </span>
+            </button>
+
+            <button
+              id="btn-complete-night-closure"
+              type="submit"
+              className="btn-primary"
+            >
+              <Moon size={15} />
+              Cerrar el día y pasar a Negro Foco
+            </button>
+          </form>
+        )}
       </section>
 
       {/* Vista rápida de Metas Activas Hoy */}
@@ -749,8 +961,8 @@ export const HoyView: React.FC<HoyViewProps> = ({
                           ? 'Completada hoy'
                           : 'Pendiente hoy'
                         : goal.kind === 'limit'
-                        ? `${val} / máx ${goal.targetValue} ${goal.unit}`
-                        : `${val} / ${goal.targetValue} ${goal.unit}`}
+                        ? `${val.toLocaleString('es-AR')} / máx ${goal.targetValue.toLocaleString('es-AR')} ${goal.unit}`
+                        : `${val.toLocaleString('es-AR')} / ${goal.targetValue.toLocaleString('es-AR')} ${goal.unit}`}
                     </div>
                   </div>
 
@@ -758,7 +970,9 @@ export const HoyView: React.FC<HoyViewProps> = ({
                     <button
                       id={`quick-goal-toggle-${goal.id}`}
                       type="button"
-                      onClick={() => onQuickGoalDelta(goal.id, val >= 1 ? -1 : 1)}
+                      onClick={() =>
+                        onQuickGoalDelta(goal.id, val >= 1 ? -1 : 1)
+                      }
                       className={val >= 1 ? 'btn-slate-tint' : 'btn-soft'}
                       style={{ padding: '6px 11px' }}
                     >
@@ -766,11 +980,15 @@ export const HoyView: React.FC<HoyViewProps> = ({
                       {val >= 1 ? 'Hecho' : 'Marcar'}
                     </button>
                   ) : (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <div
+                      style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
+                    >
                       {val > 0 && (
                         <button
                           type="button"
-                          onClick={() => onQuickGoalDelta(goal.id, -goal.stepIncrement)}
+                          onClick={() =>
+                            onQuickGoalDelta(goal.id, -goal.stepIncrement)
+                          }
                           className="btn-soft"
                           style={{ padding: '6px 9px' }}
                           aria-label={`Restar ${goal.stepIncrement}`}
@@ -781,7 +999,9 @@ export const HoyView: React.FC<HoyViewProps> = ({
                       <button
                         id={`quick-goal-add-${goal.id}`}
                         type="button"
-                        onClick={() => onQuickGoalDelta(goal.id, goal.stepIncrement)}
+                        onClick={() =>
+                          onQuickGoalDelta(goal.id, goal.stepIncrement)
+                        }
                         className="btn-soft"
                         style={{ padding: '6px 10px' }}
                       >
