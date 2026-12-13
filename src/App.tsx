@@ -1,0 +1,571 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  BookOpen,
+  Compass,
+  Moon,
+  SlidersHorizontal,
+  Sun,
+  Target,
+  Wind,
+} from 'lucide-react';
+import type {
+  BookItem,
+  Goal,
+  KalmaState,
+  PrayerNote,
+  RoutinePeriod,
+  RoutineStep,
+  TabKey,
+} from './types';
+import { ensureDayRecord, getTodayISO, loadState, saveState } from './store';
+import { HoyView } from './components/HoyView';
+import { MetasView } from './components/MetasView';
+import { EspacioView } from './components/EspacioView';
+import { CalmaView } from './components/CalmaView';
+import {
+  type BeforeInstallPromptEvent,
+  SettingsModal,
+} from './components/SettingsModal';
+
+function formatSpanishHeaderDate(): string {
+  const formatter = new Intl.DateTimeFormat('es-AR', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'short',
+  });
+  return formatter.format(new Date());
+}
+
+const TAB_TITLES: Record<TabKey, string> = {
+  hoy: 'Kalma',
+  metas: 'Mis Metas',
+  espacio: 'Espacio Interior',
+  calma: 'Calma y Foco',
+};
+
+export const App: React.FC = () => {
+  const [state, setState] = useState<KalmaState>(() => loadState());
+  const [activeTab, setActiveTab] = useState<TabKey>('hoy');
+  const [showSettings, setShowSettings] = useState(false);
+  const [autoStartBreathing, setAutoStartBreathing] = useState(false);
+  const [installPrompt, setInstallPrompt] =
+    useState<BeforeInstallPromptEvent | null>(null);
+
+  const todayISO = getTodayISO();
+  const todayRecord = ensureDayRecord(state, todayISO);
+
+  // Persist changes locally
+  useEffect(() => {
+    saveState(state);
+  }, [state]);
+
+  // Apply Nordic light or Quiet Night theme attribute + meta theme-color
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', state.theme);
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute(
+        'content',
+        state.theme === 'night' ? '#1F2327' : '#F6F5F0'
+      );
+    }
+  }, [state.theme]);
+
+  // Listen for PWA install prompt on Android/Chrome
+  useEffect(() => {
+    const handler = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e as BeforeInstallPromptEvent);
+    };
+    window.addEventListener('beforeinstallprompt', handler);
+    return () => window.removeEventListener('beforeinstallprompt', handler);
+  }, []);
+
+  const handleTriggerInstall = async () => {
+    if (!installPrompt) return;
+    await installPrompt.prompt();
+    await installPrompt.userChoice;
+    setInstallPrompt(null);
+  };
+
+  const handleToggleTheme = () => {
+    setState((prev) => ({
+      ...prev,
+      theme: prev.theme === 'nordic' ? 'night' : 'nordic',
+    }));
+  };
+
+  // Routine handlers
+  const handleToggleRoutine = (stepId: string) => {
+    setState((prev) => {
+      const rec = ensureDayRecord(prev, todayISO);
+      const exists = rec.completedRoutines.includes(stepId);
+      const nextCompleted = exists
+        ? rec.completedRoutines.filter((id) => id !== stepId)
+        : [...rec.completedRoutines, stepId];
+
+      // If routine step is linked to a binary check goal, sync it automatically
+      const step = prev.routines.find((r) => r.id === stepId);
+      const nextGoalValues = { ...rec.goalValues };
+      if (step?.linkedGoalId) {
+        const linkedGoal = prev.goals.find((g) => g.id === step.linkedGoalId);
+        if (linkedGoal && linkedGoal.kind === 'check') {
+          nextGoalValues[linkedGoal.id] = exists ? 0 : 1;
+        }
+      }
+
+      return {
+        ...prev,
+        days: {
+          ...prev.days,
+          [todayISO]: {
+            ...rec,
+            completedRoutines: nextCompleted,
+            goalValues: nextGoalValues,
+          },
+        },
+      };
+    });
+  };
+
+  const handleAddRoutineStep = (
+    period: RoutinePeriod,
+    title: string,
+    durationHint: string
+  ) => {
+    const newStep: RoutineStep = {
+      id: `rut-${Date.now()}`,
+      period,
+      title,
+      durationHint: durationHint || undefined,
+    };
+    setState((prev) => ({
+      ...prev,
+      routines: [...prev.routines, newStep],
+    }));
+  };
+
+  const handleDeleteRoutineStep = (stepId: string) => {
+    setState((prev) => ({
+      ...prev,
+      routines: prev.routines.filter((r) => r.id !== stepId),
+    }));
+  };
+
+  const handleUpdateIntention = (text: string) => {
+    setState((prev) => {
+      const rec = ensureDayRecord(prev, todayISO);
+      return {
+        ...prev,
+        days: {
+          ...prev.days,
+          [todayISO]: { ...rec, intention: text },
+        },
+      };
+    });
+  };
+
+  // Goal handlers
+  const handleUpdateGoalValue = (goalId: string, delta: number) => {
+    setState((prev) => {
+      const rec = ensureDayRecord(prev, todayISO);
+      const current = rec.goalValues[goalId] ?? 0;
+      const goal = prev.goals.find((g) => g.id === goalId);
+      const nextVal =
+        goal?.kind === 'check'
+          ? Math.max(0, Math.min(1, current + delta))
+          : Math.max(0, current + delta);
+
+      return {
+        ...prev,
+        days: {
+          ...prev.days,
+          [todayISO]: {
+            ...rec,
+            goalValues: {
+              ...rec.goalValues,
+              [goalId]: nextVal,
+            },
+          },
+        },
+      };
+    });
+  };
+
+  const handleCreateGoal = (newGoalData: Omit<Goal, 'id' | 'createdAt'>) => {
+    const newGoal: Goal = {
+      ...newGoalData,
+      id: `goal-${Date.now()}`,
+      createdAt: todayISO,
+    };
+    setState((prev) => ({
+      ...prev,
+      goals: [...prev.goals, newGoal],
+    }));
+  };
+
+  const handleDeleteGoal = (goalId: string) => {
+    setState((prev) => ({
+      ...prev,
+      goals: prev.goals.filter((g) => g.id !== goalId),
+    }));
+  };
+
+  // Reading & Devotional handlers
+  const handleAddPagesToBook = (bookId: string, pages: number) => {
+    setState((prev) => {
+      const nextBooks = prev.books.map((b) => {
+        if (b.id !== bookId) return b;
+        const updatedPage = Math.min(b.totalPages, b.currentPage + pages);
+        return {
+          ...b,
+          currentPage: updatedPage,
+          completed: updatedPage >= b.totalPages,
+        };
+      });
+
+      // Automatically sync with active reading goal ('lectura')
+      const readingGoal = prev.goals.find(
+        (g) => !g.archived && g.category === 'lectura' && g.kind === 'target'
+      );
+      const rec = ensureDayRecord(prev, todayISO);
+      const nextGoalValues = { ...rec.goalValues };
+      if (readingGoal) {
+        nextGoalValues[readingGoal.id] =
+          (nextGoalValues[readingGoal.id] ?? 0) + pages;
+      }
+
+      return {
+        ...prev,
+        books: nextBooks,
+        days: {
+          ...prev.days,
+          [todayISO]: {
+            ...rec,
+            goalValues: nextGoalValues,
+          },
+        },
+      };
+    });
+  };
+
+  const handleUpdateBookNotes = (bookId: string, notes: string) => {
+    setState((prev) => ({
+      ...prev,
+      books: prev.books.map((b) => (b.id === bookId ? { ...b, notes } : b)),
+    }));
+  };
+
+  const handleCreateBook = (
+    title: string,
+    author: string,
+    totalPages: number
+  ) => {
+    const newBook: BookItem = {
+      id: `book-${Date.now()}`,
+      title,
+      author,
+      currentPage: 0,
+      totalPages,
+      notes: '',
+      completed: false,
+    };
+    setState((prev) => ({
+      ...prev,
+      books: [newBook, ...prev.books],
+      activeBookId: newBook.id,
+    }));
+  };
+
+  const handleSelectActiveBook = (bookId: string) => {
+    setState((prev) => ({ ...prev, activeBookId: bookId }));
+  };
+
+  const handleAddPrayerNote = (type: PrayerNote['type'], text: string) => {
+    const note: PrayerNote = {
+      id: `pray-${Date.now()}`,
+      date: todayISO,
+      type,
+      text,
+      answered: false,
+    };
+    setState((prev) => ({
+      ...prev,
+      prayers: [note, ...prev.prayers],
+    }));
+  };
+
+  const handleTogglePrayerAnswered = (prayerId: string) => {
+    setState((prev) => ({
+      ...prev,
+      prayers: prev.prayers.map((p) =>
+        p.id === prayerId ? { ...p, answered: !p.answered } : p
+      ),
+    }));
+  };
+
+  const handleDeletePrayer = (prayerId: string) => {
+    setState((prev) => ({
+      ...prev,
+      prayers: prev.prayers.filter((p) => p.id !== prayerId),
+    }));
+  };
+
+  const handleMarkSpiritualGoalDone = () => {
+    setState((prev) => {
+      const rec = ensureDayRecord(prev, todayISO);
+      const spiritualGoal = prev.goals.find(
+        (g) => !g.archived && g.category === 'espiritual'
+      );
+      const nextGoalValues = { ...rec.goalValues };
+      if (spiritualGoal) {
+        const cur = nextGoalValues[spiritualGoal.id] ?? 0;
+        nextGoalValues[spiritualGoal.id] =
+          spiritualGoal.kind === 'check' ? (cur >= 1 ? 0 : 1) : cur + 1;
+      }
+      return {
+        ...prev,
+        days: {
+          ...prev.days,
+          [todayISO]: {
+            ...rec,
+            goalValues: nextGoalValues,
+          },
+        },
+      };
+    });
+  };
+
+  // Focus & Anti-Scroll handlers
+  const handleRecordScrollImpulsePaused = () => {
+    setState((prev) => {
+      const rec = ensureDayRecord(prev, todayISO);
+      return {
+        ...prev,
+        days: {
+          ...prev.days,
+          [todayISO]: {
+            ...rec,
+            scrollImpulsesPaused: rec.scrollImpulsesPaused + 1,
+          },
+        },
+      };
+    });
+  };
+
+  const handleRecordFocusMinutes = useCallback(
+    (minutes: number) => {
+      setState((prev) => {
+        const rec = ensureDayRecord(prev, todayISO);
+        return {
+          ...prev,
+          days: {
+            ...prev.days,
+            [todayISO]: {
+              ...rec,
+              focusMinutes: rec.focusMinutes + minutes,
+            },
+          },
+        };
+      });
+    },
+    [todayISO]
+  );
+
+  const openAntiScrollRescue = () => {
+    setAutoStartBreathing(true);
+    setActiveTab('calma');
+  };
+
+  const handleTabSwitch = (tab: TabKey) => {
+    if (tab !== 'calma') {
+      setAutoStartBreathing(false);
+    }
+    setActiveTab(tab);
+  };
+
+  return (
+    <div className="app-outer">
+      <div className="app-shell">
+        <header className="top-header">
+          <div className="brand-group">
+            <span className="brand-date">{formatSpanishHeaderDate()}</span>
+            <h1 className="brand-title">{TAB_TITLES[activeTab]}</h1>
+          </div>
+
+          <div className="header-actions">
+            <button
+              id="btn-header-theme"
+              type="button"
+              aria-label="Cambiar modo de luz"
+              onClick={handleToggleTheme}
+              className="icon-btn"
+              title="Cambiar entre Blanco Nórdico y Descanso Nocturno"
+            >
+              {state.theme === 'nordic' ? <Moon size={17} /> : <Sun size={17} />}
+            </button>
+            <button
+              id="btn-header-settings"
+              type="button"
+              aria-label="Ajustes e instalación"
+              onClick={() => setShowSettings(true)}
+              className="icon-btn"
+              title="Instalar en celular y copia de seguridad"
+            >
+              <SlidersHorizontal size={17} />
+            </button>
+          </div>
+        </header>
+
+        <main className="screen-content">
+          {installPrompt && (
+            <div
+              className="nordic-card"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '12px',
+                backgroundColor: 'var(--slate-tint)',
+                borderColor: 'var(--slate-border)',
+                padding: '12px 14px',
+              }}
+            >
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: '0.86rem', fontWeight: 600, color: 'var(--ink-charcoal)' }}>
+                  Instalar Kalma en tu Galaxy
+                </div>
+                <div style={{ fontSize: '0.75rem', color: 'var(--ink-secondary)' }}>
+                  Agregala a tu cajón de apps para usarla a pantalla completa y sin conexión
+                </div>
+              </div>
+              <button
+                id="btn-banner-install-pwa"
+                type="button"
+                onClick={handleTriggerInstall}
+                className="btn-primary"
+                style={{ flexShrink: 0, padding: '8px 14px' }}
+              >
+                Instalar
+              </button>
+            </div>
+          )}
+
+          {activeTab === 'hoy' && (
+            <HoyView
+              state={state}
+              todayRecord={todayRecord}
+              onToggleRoutine={handleToggleRoutine}
+              onAddRoutineStep={handleAddRoutineStep}
+              onDeleteRoutineStep={handleDeleteRoutineStep}
+              onUpdateIntention={handleUpdateIntention}
+              onQuickGoalDelta={handleUpdateGoalValue}
+              onNavigateTab={handleTabSwitch}
+              onOpenAntiScrollPause={openAntiScrollRescue}
+            />
+          )}
+
+          {activeTab === 'metas' && (
+            <MetasView
+              state={state}
+              todayRecord={todayRecord}
+              onUpdateGoalValue={handleUpdateGoalValue}
+              onCreateGoal={handleCreateGoal}
+              onDeleteGoal={handleDeleteGoal}
+            />
+          )}
+
+          {activeTab === 'espacio' && (
+            <EspacioView
+              state={state}
+              todayRecord={todayRecord}
+              onAddPagesToBook={handleAddPagesToBook}
+              onUpdateBookNotes={handleUpdateBookNotes}
+              onCreateBook={handleCreateBook}
+              onSelectActiveBook={handleSelectActiveBook}
+              onAddPrayerNote={handleAddPrayerNote}
+              onTogglePrayerAnswered={handleTogglePrayerAnswered}
+              onDeletePrayer={handleDeletePrayer}
+              onMarkSpiritualGoalDone={handleMarkSpiritualGoalDone}
+            />
+          )}
+
+          {activeTab === 'calma' && (
+            <CalmaView
+              todayRecord={todayRecord}
+              autoStartBreathing={autoStartBreathing}
+              onRecordScrollImpulsePaused={handleRecordScrollImpulsePaused}
+              onRecordFocusMinutes={handleRecordFocusMinutes}
+            />
+          )}
+        </main>
+
+        <nav className="bottom-nav" aria-label="Navegación principal">
+          <button
+            id="nav-tab-hoy"
+            type="button"
+            onClick={() => handleTabSwitch('hoy')}
+            className={`nav-tab ${activeTab === 'hoy' ? 'active' : ''}`}
+          >
+            <span className="nav-icon-wrap">
+              <Compass size={19} strokeWidth={activeTab === 'hoy' ? 2.3 : 1.9} />
+            </span>
+            <span>Hoy</span>
+          </button>
+
+          <button
+            id="nav-tab-metas"
+            type="button"
+            onClick={() => handleTabSwitch('metas')}
+            className={`nav-tab ${activeTab === 'metas' ? 'active' : ''}`}
+          >
+            <span className="nav-icon-wrap">
+              <Target size={19} strokeWidth={activeTab === 'metas' ? 2.3 : 1.9} />
+            </span>
+            <span>Metas</span>
+          </button>
+
+          <button
+            id="nav-tab-espacio"
+            type="button"
+            onClick={() => handleTabSwitch('espacio')}
+            className={`nav-tab ${activeTab === 'espacio' ? 'active' : ''}`}
+          >
+            <span className="nav-icon-wrap">
+              <BookOpen
+                size={19}
+                strokeWidth={activeTab === 'espacio' ? 2.3 : 1.9}
+              />
+            </span>
+            <span>Espacio</span>
+          </button>
+
+          <button
+            id="nav-tab-calma"
+            type="button"
+            onClick={() => handleTabSwitch('calma')}
+            className={`nav-tab ${activeTab === 'calma' ? 'active' : ''}`}
+          >
+            <span className="nav-icon-wrap">
+              <Wind size={19} strokeWidth={activeTab === 'calma' ? 2.3 : 1.9} />
+            </span>
+            <span>Calma</span>
+          </button>
+        </nav>
+
+        {showSettings && (
+          <SettingsModal
+            state={state}
+            installPrompt={installPrompt}
+            onClose={() => setShowSettings(false)}
+            onToggleTheme={handleToggleTheme}
+            onTriggerInstall={handleTriggerInstall}
+            onImportState={(nextState) => setState(nextState)}
+          />
+        )}
+      </div>
+    </div>
+  );
+};
+
+export default App;

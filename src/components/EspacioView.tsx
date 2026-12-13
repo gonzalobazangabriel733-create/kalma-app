@@ -1,0 +1,550 @@
+import React, { useState } from 'react';
+import {
+  BookOpen,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Heart,
+  Plus,
+  Sparkles,
+  Trash2,
+} from 'lucide-react';
+import type { BookItem, DailyRecord, KalmaState, PrayerNote } from '../types';
+import { DEVOTIONAL_PASSAGES, getPassageForToday } from '../store';
+
+interface EspacioViewProps {
+  state: KalmaState;
+  todayRecord: DailyRecord;
+  onAddPagesToBook: (bookId: string, pages: number) => void;
+  onUpdateBookNotes: (bookId: string, notes: string) => void;
+  onCreateBook: (title: string, author: string, totalPages: number) => void;
+  onSelectActiveBook: (bookId: string) => void;
+  onAddPrayerNote: (type: PrayerNote['type'], text: string) => void;
+  onTogglePrayerAnswered: (prayerId: string) => void;
+  onDeletePrayer: (prayerId: string) => void;
+  onMarkSpiritualGoalDone: () => void;
+}
+
+export const EspacioView: React.FC<EspacioViewProps> = ({
+  state,
+  todayRecord,
+  onAddPagesToBook,
+  onUpdateBookNotes,
+  onCreateBook,
+  onSelectActiveBook,
+  onAddPrayerNote,
+  onTogglePrayerAnswered,
+  onDeletePrayer,
+  onMarkSpiritualGoalDone,
+}) => {
+  const [subTab, setSubTab] = useState<'dios' | 'lectura'>('dios');
+
+  // Devotional state
+  const defaultPassage = getPassageForToday();
+  const initialIdx = Math.max(
+    0,
+    DEVOTIONAL_PASSAGES.findIndex((p) => p.reference === defaultPassage.reference)
+  );
+  const [passageIdx, setPassageIdx] = useState(initialIdx);
+  const [noteType, setNoteType] = useState<PrayerNote['type']>('oracion');
+  const [noteText, setNoteText] = useState('');
+
+  // Book form state
+  const [showNewBook, setShowNewBook] = useState(false);
+  const [bookTitle, setBookTitle] = useState('');
+  const [bookAuthor, setBookAuthor] = useState('');
+  const [bookTotalPages, setBookTotalPages] = useState('240');
+
+  const passage = DEVOTIONAL_PASSAGES[passageIdx];
+  const spiritualGoalDone = (todayRecord.goalValues['goal-dios'] ?? 0) >= 1;
+
+  const activeBook: BookItem | undefined =
+    state.books.find((b) => b.id === state.activeBookId) ?? state.books[0];
+
+  const handleSavePrayer = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!noteText.trim()) return;
+    onAddPrayerNote(noteType, noteText.trim());
+    setNoteText('');
+  };
+
+  const handleCreateBookSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!bookTitle.trim()) return;
+    const pages = Math.max(10, Number(bookTotalPages) || 200);
+    onCreateBook(bookTitle.trim(), bookAuthor.trim() || 'Autor', pages);
+    setBookTitle('');
+    setBookAuthor('');
+    setBookTotalPages('240');
+    setShowNewBook(false);
+  };
+
+  return (
+    <>
+      {/* Selector Buscar a Dios / Lectura */}
+      <div className="segmented-bar" role="tablist" aria-label="Secciones de Espacio Interior">
+        <button
+          id="subtab-dios"
+          type="button"
+          onClick={() => setSubTab('dios')}
+          className={`segment-btn ${subTab === 'dios' ? 'active' : ''}`}
+        >
+          <Heart size={15} />
+          Buscar a Dios
+        </button>
+        <button
+          id="subtab-lectura"
+          type="button"
+          onClick={() => setSubTab('lectura')}
+          className={`segment-btn ${subTab === 'lectura' ? 'active' : ''}`}
+        >
+          <BookOpen size={15} />
+          Hábito de Lectura
+        </button>
+      </div>
+
+      {subTab === 'dios' ? (
+        <>
+          {/* Tarjeta Devocional y Meditación */}
+          <section className="nordic-card" aria-label="Lectura devocional">
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                marginBottom: '10px',
+              }}
+            >
+              <span className="quiet-badge slate">
+                <Sparkles size={12} />
+                Palabra y quietud
+              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                <button
+                  type="button"
+                  aria-label="Pasaje anterior"
+                  onClick={() =>
+                    setPassageIdx(
+                      (i) => (i - 1 + DEVOTIONAL_PASSAGES.length) % DEVOTIONAL_PASSAGES.length
+                    )
+                  }
+                  className="icon-btn"
+                  style={{ width: '30px', height: '30px' }}
+                >
+                  <ChevronLeft size={15} />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Siguiente pasaje"
+                  onClick={() =>
+                    setPassageIdx((i) => (i + 1) % DEVOTIONAL_PASSAGES.length)
+                  }
+                  className="icon-btn"
+                  style={{ width: '30px', height: '30px' }}
+                >
+                  <ChevronRight size={15} />
+                </button>
+              </div>
+            </div>
+
+            <blockquote className="serif-quote" style={{ fontSize: '1.14rem' }}>
+              “{passage.text}”
+            </blockquote>
+            <div
+              style={{
+                marginTop: '8px',
+                fontSize: '0.8rem',
+                fontWeight: 600,
+                color: 'var(--slate)',
+              }}
+            >
+              {passage.reference}
+            </div>
+
+            <div
+              className="sand-banner"
+              style={{ marginTop: '14px', padding: '11px 13px', fontSize: '0.82rem' }}
+            >
+              <strong style={{ display: 'block', marginBottom: '3px', color: 'var(--ink-charcoal)' }}>
+                Para meditar hoy:
+              </strong>
+              <span style={{ color: 'var(--ink-secondary)', lineHeight: 1.45 }}>
+                {passage.prompt}
+              </span>
+            </div>
+
+            <button
+              id="btn-complete-devotional"
+              type="button"
+              onClick={onMarkSpiritualGoalDone}
+              className={spiritualGoalDone ? 'btn-slate-tint' : 'btn-primary'}
+              style={{ width: '100%', marginTop: '14px' }}
+            >
+              <Check size={16} />
+              {spiritualGoalDone
+                ? 'Tiempo con Dios registrado hoy'
+                : 'Registrar mi tiempo con Dios hoy'}
+            </button>
+          </section>
+
+          {/* Cuaderno de Oración, Gratitud y Reflexión */}
+          <section className="nordic-card" aria-label="Diario de oración y gratitud">
+            <h2 className="section-title" style={{ marginBottom: '4px' }}>
+              Cuaderno de oración y gratitud
+            </h2>
+            <p
+              style={{
+                margin: '0 0 12px',
+                fontSize: '0.79rem',
+                color: 'var(--ink-secondary)',
+              }}
+            >
+              Anotá tus peticiones, agradecimientos o lo que Dios habló a tu corazón.
+            </p>
+
+            <form
+              onSubmit={handleSavePrayer}
+              style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}
+            >
+              <div className="segmented-bar">
+                {(
+                  [
+                    { key: 'oracion', label: 'Motivo de oración' },
+                    { key: 'gratitud', label: 'Gratitud' },
+                    { key: 'reflexion', label: 'Reflexión' },
+                  ] as const
+                ).map((t) => (
+                  <button
+                    key={t.key}
+                    type="button"
+                    onClick={() => setNoteType(t.key)}
+                    className={`segment-btn ${noteType === t.key ? 'active' : ''}`}
+                    style={{ fontSize: '0.76rem' }}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+
+              <textarea
+                id="prayer-note-textarea"
+                className="form-textarea"
+                placeholder={
+                  noteType === 'oracion'
+                    ? 'Escribí acá tu petición de oración...'
+                    : noteType === 'gratitud'
+                    ? 'Hoy doy gracias a Dios por...'
+                    : 'Una enseñanza o pensamiento para guardar...'
+                }
+                value={noteText}
+                onChange={(e) => setNoteText(e.target.value)}
+              />
+
+              <button id="btn-save-prayer" type="submit" className="btn-soft">
+                <Plus size={15} />
+                Guardar en mi cuaderno
+              </button>
+            </form>
+
+            {/* Lista de notas espirituales */}
+            <div
+              style={{
+                marginTop: '16px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '10px',
+              }}
+            >
+              {state.prayers.map((item) => (
+                <div
+                  key={item.id}
+                  style={{
+                    padding: '12px',
+                    borderRadius: 'var(--radius-sm)',
+                    backgroundColor: item.answered
+                      ? 'var(--lichen-tint)'
+                      : 'var(--bg-page)',
+                    border: `1px solid ${
+                      item.answered ? 'var(--lichen-border)' : 'var(--border-hairline)'
+                    }`,
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      marginBottom: '6px',
+                    }}
+                  >
+                    <span
+                      className={`quiet-badge ${
+                        item.answered
+                          ? 'lichen'
+                          : item.type === 'gratitud'
+                          ? 'lichen'
+                          : 'slate'
+                      }`}
+                    >
+                      {item.type === 'oracion'
+                        ? item.answered
+                          ? 'Oración respondida'
+                          : 'Oración activa'
+                        : item.type === 'gratitud'
+                        ? 'Gratitud'
+                        : 'Reflexión'}
+                    </span>
+                    <span style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
+                      {item.date}
+                    </span>
+                  </div>
+
+                  <p
+                    style={{
+                      margin: '0 0 8px',
+                      fontSize: '0.86rem',
+                      lineHeight: 1.45,
+                      color: 'var(--ink-charcoal)',
+                    }}
+                  >
+                    {item.text}
+                  </p>
+
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    {item.type === 'oracion' ? (
+                      <button
+                        type="button"
+                        onClick={() => onTogglePrayerAnswered(item.id)}
+                        style={{
+                          fontSize: '0.75rem',
+                          fontWeight: 600,
+                          color: item.answered ? 'var(--lichen)' : 'var(--slate)',
+                        }}
+                      >
+                        {item.answered ? '✓ Respondida' : 'Marcar como respondida'}
+                      </button>
+                    ) : (
+                      <span />
+                    )}
+                    <button
+                      type="button"
+                      aria-label="Borrar nota"
+                      onClick={() => onDeletePrayer(item.id)}
+                      style={{ color: 'var(--ink-muted)' }}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        </>
+      ) : (
+        <>
+          {/* Sección Hábito de Lectura */}
+          {activeBook && (
+            <section className="nordic-card" aria-label="Libro actual">
+              <div className="section-header">
+                <span className="quiet-badge slate">Leyendo actualmente</span>
+                <span className="section-meta">
+                  {Math.min(
+                    100,
+                    Math.round((activeBook.currentPage / Math.max(1, activeBook.totalPages)) * 100)
+                  )}
+                  % completado
+                </span>
+              </div>
+
+              <h2
+                style={{
+                  margin: '2px 0 2px',
+                  fontFamily: 'var(--font-serif)',
+                  fontSize: '1.3rem',
+                  fontWeight: 500,
+                }}
+              >
+                {activeBook.title}
+              </h2>
+              <div
+                style={{
+                  fontSize: '0.82rem',
+                  color: 'var(--ink-secondary)',
+                  marginBottom: '14px',
+                }}
+              >
+                {activeBook.author}
+              </div>
+
+              <div className="progress-track" style={{ marginBottom: '10px', height: '8px' }}>
+                <div
+                  className={`progress-fill ${activeBook.completed ? 'done' : ''}`}
+                  style={{
+                    width: `${Math.min(
+                      100,
+                      Math.round(
+                        (activeBook.currentPage / Math.max(1, activeBook.totalPages)) * 100
+                      )
+                    )}%`,
+                  }}
+                />
+              </div>
+
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  marginBottom: '14px',
+                }}
+              >
+                <span className="tabular" style={{ fontSize: '0.84rem', fontWeight: 600 }}>
+                  Página {activeBook.currentPage} de {activeBook.totalPages}
+                </span>
+                <span style={{ fontSize: '0.75rem', color: 'var(--ink-muted)' }}>
+                  Suma también a tu meta diaria
+                </span>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px' }}>
+                <button
+                  id="btn-read-plus-2"
+                  type="button"
+                  onClick={() => onAddPagesToBook(activeBook.id, 2)}
+                  className="btn-soft"
+                >
+                  +2 págs
+                </button>
+                <button
+                  id="btn-read-plus-5"
+                  type="button"
+                  onClick={() => onAddPagesToBook(activeBook.id, 5)}
+                  className="btn-slate-tint"
+                >
+                  +5 págs
+                </button>
+                <button
+                  id="btn-read-plus-10"
+                  type="button"
+                  onClick={() => onAddPagesToBook(activeBook.id, 10)}
+                  className="btn-primary"
+                >
+                  +10 págs
+                </button>
+              </div>
+
+              <div className="form-field" style={{ marginTop: '16px' }}>
+                <label className="form-label" htmlFor="book-notes-textarea">
+                  Ideas clave y apuntes de este libro
+                </label>
+                <textarea
+                  id="book-notes-textarea"
+                  className="form-textarea"
+                  placeholder="Anotá frases o aprendizajes que no quieras olvidar..."
+                  value={activeBook.notes}
+                  onChange={(e) => onUpdateBookNotes(activeBook.id, e.target.value)}
+                />
+              </div>
+            </section>
+          )}
+
+          {/* Estantería / Agregar otro libro */}
+          <section className="nordic-card" aria-label="Mi biblioteca">
+            <div className="section-header">
+              <h3 className="section-title">Mi biblioteca</h3>
+              <button
+                id="btn-toggle-new-book"
+                type="button"
+                onClick={() => setShowNewBook((v) => !v)}
+                style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--slate)' }}
+              >
+                {showNewBook ? 'Cancelar' : '+ Nuevo libro'}
+              </button>
+            </div>
+
+            {showNewBook && (
+              <form
+                onSubmit={handleCreateBookSubmit}
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '10px',
+                  marginBottom: '14px',
+                  paddingBottom: '14px',
+                  borderBottom: '1px solid var(--border-hairline)',
+                }}
+              >
+                <input
+                  id="input-book-title"
+                  type="text"
+                  className="form-input"
+                  placeholder="Título del libro (ej. Mero Cristianismo, Biblia, etc.)"
+                  value={bookTitle}
+                  onChange={(e) => setBookTitle(e.target.value)}
+                  required
+                />
+                <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr', gap: '8px' }}>
+                  <input
+                    id="input-book-author"
+                    type="text"
+                    className="form-input"
+                    placeholder="Autor"
+                    value={bookAuthor}
+                    onChange={(e) => setBookAuthor(e.target.value)}
+                  />
+                  <input
+                    id="input-book-pages"
+                    type="number"
+                    min={10}
+                    className="form-input"
+                    placeholder="Páginas totales"
+                    value={bookTotalPages}
+                    onChange={(e) => setBookTotalPages(e.target.value)}
+                  />
+                </div>
+                <button id="btn-save-new-book" type="submit" className="btn-primary">
+                  Empezar este libro
+                </button>
+              </form>
+            )}
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              {state.books.map((book) => {
+                const isSelected = activeBook?.id === book.id;
+                return (
+                  <button
+                    key={book.id}
+                    type="button"
+                    onClick={() => onSelectActiveBook(book.id)}
+                    className="check-row"
+                    style={{
+                      borderColor: isSelected ? 'var(--slate)' : 'var(--border-hairline)',
+                      backgroundColor: isSelected ? 'var(--slate-tint)' : 'var(--bg-page)',
+                    }}
+                  >
+                    <div style={{ flex: 1 }}>
+                      <div style={{ fontSize: '0.88rem', fontWeight: 600 }}>
+                        {book.title}
+                      </div>
+                      <div style={{ fontSize: '0.75rem', color: 'var(--ink-secondary)' }}>
+                        {book.author} •{' '}
+                        <span className="tabular">
+                          {book.currentPage}/{book.totalPages} págs
+                        </span>
+                      </div>
+                    </div>
+                    {book.completed ? (
+                      <span className="quiet-badge lichen">Terminado</span>
+                    ) : isSelected ? (
+                      <span className="quiet-badge slate">Activo</span>
+                    ) : null}
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        </>
+      )}
+    </>
+  );
+};
