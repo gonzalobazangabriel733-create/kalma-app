@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   BookOpen,
   Check,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Compass,
   Heart,
   Pencil,
@@ -79,6 +80,14 @@ export const EspacioView: React.FC<EspacioViewProps> = ({
   const [noteText, setNoteText] = useState('');
   const [showPlanGrid, setShowPlanGrid] = useState(false);
 
+  // Quiet prayer mini-timer inside Devotional (2, 5, or 10 min)
+  const [prayerTimerSec, setPrayerTimerSec] = useState<number | null>(null);
+
+  // Prayer journal filter
+  const [prayerFilter, setPrayerFilter] = useState<
+    'todas' | 'oracion' | 'respondidas' | 'gratitud' | 'reflexion'
+  >('todas');
+
   // Prayer inline edit state
   const [editingPrayerId, setEditingPrayerId] = useState<string | null>(null);
   const [editPrayerType, setEditPrayerType] =
@@ -96,6 +105,21 @@ export const EspacioView: React.FC<EspacioViewProps> = ({
   const [editBookAuthor, setEditBookAuthor] = useState('');
   const [editBookCurrentPage, setEditBookCurrentPage] = useState('0');
   const [editBookTotalPages, setEditBookTotalPages] = useState('240');
+
+  useEffect(() => {
+    if (prayerTimerSec === null) return;
+    if (prayerTimerSec <= 0) {
+      setPrayerTimerSec(null);
+      if ((todayRecord.goalValues['goal-dios'] ?? 0) < 1) {
+        onMarkSpiritualGoalDone();
+      }
+      return;
+    }
+    const id = window.setInterval(() => {
+      setPrayerTimerSec((prev) => (prev !== null ? prev - 1 : null));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [prayerTimerSec, todayRecord.goalValues, onMarkSpiritualGoalDone]);
 
   const passage = DEVOTIONAL_PASSAGES[passageIdx];
   const spiritualGoalDone = (todayRecord.goalValues['goal-dios'] ?? 0) >= 1;
@@ -242,12 +266,72 @@ export const EspacioView: React.FC<EspacioViewProps> = ({
               </span>
             </div>
 
+            {/* Tiempo de quietud / oración silenciosa */}
+            <div
+              style={{
+                marginTop: '12px',
+                padding: '10px 12px',
+                borderRadius: 'var(--radius-sm)',
+                backgroundColor: 'var(--bg-page)',
+                border: '1px solid var(--border-hairline)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '8px',
+                flexWrap: 'wrap',
+              }}
+            >
+              <span
+                style={{
+                  fontSize: '0.77rem',
+                  fontWeight: 600,
+                  color: 'var(--ink-secondary)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                }}
+              >
+                <Clock size={13} color="var(--slate)" />
+                {prayerTimerSec !== null
+                  ? `En quietud: ${String(Math.floor(prayerTimerSec / 60)).padStart(
+                      2,
+                      '0'
+                    )}:${String(prayerTimerSec % 60).padStart(2, '0')}`
+                  : 'Orar en silencio:'}
+              </span>
+
+              {prayerTimerSec !== null ? (
+                <button
+                  type="button"
+                  onClick={() => setPrayerTimerSec(null)}
+                  className="btn-soft"
+                  style={{ padding: '4px 9px', fontSize: '0.73rem' }}
+                >
+                  Finalizar
+                </button>
+              ) : (
+                <div style={{ display: 'flex', gap: '5px' }}>
+                  {[2, 5, 10].map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setPrayerTimerSec(m * 60)}
+                      className="btn-soft"
+                      style={{ padding: '4px 8px', fontSize: '0.73rem' }}
+                    >
+                      {m}m
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
             <button
               id="btn-complete-devotional"
               type="button"
               onClick={onMarkSpiritualGoalDone}
               className={spiritualGoalDone ? 'btn-slate-tint' : 'btn-primary'}
-              style={{ width: '100%', marginTop: '14px' }}
+              style={{ width: '100%', marginTop: '12px' }}
             >
               <Check size={16} />
               {spiritualGoalDone
@@ -475,15 +559,46 @@ export const EspacioView: React.FC<EspacioViewProps> = ({
               </button>
             </form>
 
+            {/* Filtros del cuaderno espiritual */}
+            <div className="pill-strip" style={{ marginTop: '14px' }}>
+              {(
+                [
+                  { key: 'todas', label: 'Todas' },
+                  { key: 'oracion', label: 'Oraciones' },
+                  { key: 'respondidas', label: 'Respondidas' },
+                  { key: 'gratitud', label: 'Gratitud' },
+                  { key: 'reflexion', label: 'Reflexión' },
+                ] as const
+              ).map((f) => (
+                <button
+                  key={f.key}
+                  type="button"
+                  onClick={() => setPrayerFilter(f.key)}
+                  className={`filter-pill ${
+                    prayerFilter === f.key ? 'active' : ''
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+
             <div
               style={{
-                marginTop: '16px',
+                marginTop: '12px',
                 display: 'flex',
                 flexDirection: 'column',
                 gap: '10px',
               }}
             >
-              {state.prayers.map((item) => {
+              {state.prayers
+                .filter((item) => {
+                  if (prayerFilter === 'todas') return true;
+                  if (prayerFilter === 'respondidas')
+                    return item.type === 'oracion' && Boolean(item.answered);
+                  return item.type === prayerFilter;
+                })
+                .map((item) => {
                 const isEditing = editingPrayerId === item.id;
                 return (
                   <div
@@ -748,7 +863,7 @@ export const EspacioView: React.FC<EspacioViewProps> = ({
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
-                  marginBottom: '14px',
+                  marginBottom: '12px',
                 }}
               >
                 <span
@@ -757,8 +872,23 @@ export const EspacioView: React.FC<EspacioViewProps> = ({
                 >
                   Página {activeBook.currentPage} de {activeBook.totalPages}
                 </span>
-                <span style={{ fontSize: '0.75rem', color: 'var(--ink-muted)' }}>
-                  Suma también a tu meta diaria
+                <span style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
+                  {activeBook.completed
+                    ? '¡Libro terminado!'
+                    : (() => {
+                        const readingGoal = state.goals.find(
+                          (g) => g.category === 'lectura' && g.kind === 'target'
+                        );
+                        const pace = Math.max(5, readingGoal?.targetValue ?? 15);
+                        const remaining = Math.max(
+                          0,
+                          activeBook.totalPages - activeBook.currentPage
+                        );
+                        const daysLeft = Math.ceil(remaining / pace);
+                        return `~${daysLeft} ${
+                          daysLeft === 1 ? 'día' : 'días'
+                        } a ${pace} págs/día`;
+                      })()}
                 </span>
               </div>
 

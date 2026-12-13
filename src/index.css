@@ -1117,4 +1117,147 @@ button {
   border-color: var(--lichen-border);
 }
 
+/* Kalma 2.0 Flagship Visual Polish */
+.screen-content > * {
+  animation: cardReveal 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes cardReveal {
+  from {
+    opacity: 0.72;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.top-header {
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.discipline-hero-grid {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 14px;
+}
+
+.discipline-ring-wrap {
+  position: relative;
+  width: 108px;
+  height: 108px;
+  flex-shrink: 0;
+}
+
+.discipline-ring-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.pillar-legend {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.pillar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.78rem;
+}
+
+.pillar-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.sound-strip {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.sound-chip {
+  padding: 7px 4px;
+  border-radius: 9px;
+  font-size: 0.71rem;
+  font-weight: 500;
+  text-align: center;
+  background-color: var(--bg-page);
+  border: 1px solid var(--border-hairline);
+  color: var(--ink-secondary);
+  transition: all 0.16s ease;
+}
+
+.sound-chip.active {
+  background-color: var(--slate-tint);
+  border-color: var(--slate);
+  color: var(--ink-charcoal);
+  font-weight: 600;
+}
+
+.trend-bars {
+  display: grid;
+  grid-template-columns: repeat(14, 1fr);
+  align-items: end;
+  gap: 4px;
+  height: 92px;
+  padding-top: 8px;
+}
+
+.trend-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  height: 100%;
+  justify-content: flex-end;
+}
+
+.trend-bar-track {
+  width: 100%;
+  flex: 1;
+  background-color: var(--bg-sand);
+  border-radius: 5px;
+  display: flex;
+  align-items: flex-end;
+  overflow: hidden;
+}
+
+.trend-bar-fill {
+  width: 100%;
+  border-radius: 5px;
+  background-color: var(--slate);
+  transition: height 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.trend-bar-fill.strong {
+  background-color: var(--lichen);
+}
+
+.trend-day-lbl {
+  font-size: 0.62rem;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.trend-day-lbl.today {
+  color: var(--slate);
+  font-weight: 700;
+}
+
+
 

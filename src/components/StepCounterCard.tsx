@@ -1,5 +1,12 @@
 import React, { useState } from 'react';
-import { Footprints, Pause, Play, SlidersHorizontal, Sun } from 'lucide-react';
+import {
+  Footprints,
+  Pause,
+  Play,
+  RefreshCw,
+  SlidersHorizontal,
+  Sun,
+} from 'lucide-react';
 import type { SensorStatus } from '../hooks/usePedometer';
 
 interface StepCounterCardProps {
@@ -10,6 +17,7 @@ interface StepCounterCardProps {
   keepAwake: boolean;
   onStartSensor: () => void;
   onStopSensor: () => void;
+  onSyncHardware?: () => void;
   onToggleKeepAwake: () => void;
   onAddSteps: (delta: number) => void;
   onSetExactSteps: (exact: number) => void;
@@ -26,6 +34,7 @@ export const StepCounterCard: React.FC<StepCounterCardProps> = ({
   keepAwake,
   onStartSensor,
   onStopSensor,
+  onSyncHardware,
   onToggleKeepAwake,
   onAddSteps,
   onSetExactSteps,
@@ -37,7 +46,6 @@ export const StepCounterCard: React.FC<StepCounterCardProps> = ({
 
   const pct = Math.min(100, Math.round((stepsToday / Math.max(1, stepGoal)) * 100));
   const goalMet = stepsToday >= stepGoal;
-  // ~0.76m average stride length, ~0.042 kcal/step
   const kmEstimated = ((stepsToday * 0.76) / 1000).toFixed(2);
   const kcalEstimated = Math.round(stepsToday * 0.042);
 
@@ -57,6 +65,8 @@ export const StepCounterCard: React.FC<StepCounterCardProps> = ({
     }
   };
 
+  const isHardware247 = sensorStatus === 'native_hardware';
+
   return (
     <section className="nordic-card" aria-label="Contador de pasos diario">
       <div
@@ -68,7 +78,7 @@ export const StepCounterCard: React.FC<StepCounterCardProps> = ({
           marginBottom: '10px',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
           <div
             style={{
               width: '32px',
@@ -88,17 +98,23 @@ export const StepCounterCard: React.FC<StepCounterCardProps> = ({
             <h2 className="section-title" style={{ whiteSpace: 'nowrap' }}>
               Contador de pasos
             </h2>
-            <div style={{ fontSize: '0.73rem', color: 'var(--ink-muted)', whiteSpace: 'nowrap' }}>
+            <div
+              style={{
+                fontSize: '0.73rem',
+                color: 'var(--ink-muted)',
+                whiteSpace: 'nowrap',
+              }}
+            >
               {kmEstimated} km • ~{kcalEstimated} kcal
             </div>
           </div>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
-          {sensorStatus === 'listening' && (
+          {(sensorStatus === 'listening' || isHardware247) && (
             <span className="quiet-badge lichen" style={{ whiteSpace: 'nowrap' }}>
               <span className="sensor-dot" />
-              Activo
+              {isHardware247 ? '24/7' : 'Activo'}
             </span>
           )}
           <button
@@ -167,9 +183,30 @@ export const StepCounterCard: React.FC<StepCounterCardProps> = ({
         />
       </div>
 
-      {/* Botón de Permiso / Sensor en vivo + Botones rápidos */}
+      {/* Controles del Sensor */}
       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-        {sensorStatus === 'listening' ? (
+        {isHardware247 ? (
+          <>
+            <button
+              id="btn-sync-hardware-steps"
+              type="button"
+              onClick={onSyncHardware}
+              className="btn-slate-tint"
+              style={{ flex: 1 }}
+            >
+              <RefreshCw size={14} />
+              Actualizar sensor 24/7
+            </button>
+            <button
+              id="btn-steps-plus-500"
+              type="button"
+              onClick={() => onAddSteps(500)}
+              className="btn-soft"
+            >
+              +500
+            </button>
+          </>
+        ) : sensorStatus === 'listening' ? (
           <>
             <button
               id="btn-stop-step-sensor"
@@ -239,7 +276,7 @@ export const StepCounterCard: React.FC<StepCounterCardProps> = ({
         </div>
       )}
 
-      {/* Panel desplegable para cambiar Objetivo de Pasos o igualar con Samsung Health */}
+      {/* Panel de configuración de meta y sincronización manual */}
       {showConfig && (
         <div
           style={{
@@ -290,7 +327,7 @@ export const StepCounterCard: React.FC<StepCounterCardProps> = ({
 
           <form onSubmit={handleSyncTotal}>
             <label className="form-label" htmlFor="input-sync-samsung-health">
-              Sincronizar total del día (ej. de Samsung Health si caminaste con la app cerrada)
+              Ajustar total de pasos del día manualmente
             </label>
             <div style={{ display: 'flex', gap: '8px', marginTop: '6px' }}>
               <input

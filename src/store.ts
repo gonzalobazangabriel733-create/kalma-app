@@ -4,8 +4,31 @@ import type {
   GoalCategory,
   IfThenRule,
   KalmaState,
+  ReminderSettings,
   ScrollTriggerKey,
+  ThemePreference,
 } from './types';
+
+export const DEFAULT_REMINDERS: ReminderSettings = {
+  enabled: false,
+  morningTime: '07:30',
+  afternoonTime: '14:30',
+  nightTime: '22:15',
+};
+
+export function resolveEffectiveTheme(pref: ThemePreference): 'nordic' | 'night' {
+  if (pref === 'nordic' || pref === 'night') return pref;
+  const h = new Date().getHours();
+  return h >= 20 || h < 7 ? 'night' : 'nordic';
+}
+
+export function getTimeGreeting(userName?: string): string {
+  const h = new Date().getHours();
+  const base =
+    h < 12 ? 'Buenos días' : h < 19 ? 'Buenas tardes' : 'Buenas noches';
+  const clean = userName?.trim();
+  return clean ? `${base}, ${clean}` : base;
+}
 
 export const STORAGE_KEY = 'kalma_nordic_pwa_v1';
 export const STEP_GOAL_ID = 'goal-pasos';
@@ -425,6 +448,7 @@ export function createInitialState(): KalmaState {
       'salmos-14': [],
     },
     activeBiblePlanId: 'proverbios-31',
+    reminders: DEFAULT_REMINDERS,
     ifThenRules: DEFAULT_IF_THEN_RULES,
     blockedApps: DEFAULT_BLOCKED_APPS,
     days: {
@@ -485,6 +509,7 @@ export function loadState(): KalmaState {
       ...parsed,
       stepGoal,
       goals,
+      reminders: parsed.reminders ?? DEFAULT_REMINDERS,
       biblePlansProgress: parsed.biblePlansProgress ?? {
         'proverbios-31': [],
         'juan-21': [],
@@ -701,3 +726,39 @@ export function getWeeklyHarvest(state: KalmaState): WeeklyHarvest {
     topTrigger,
   };
 }
+
+export interface DayTrendPoint {
+  iso: string;
+  dayNum: string;
+  routinePct: number;
+  steps: number;
+  focusMin: number;
+  isToday: boolean;
+}
+
+export function getLast14DaysTrend(state: KalmaState): DayTrendPoint[] {
+  const totalRoutines = Math.max(1, state.routines.length);
+  const points: DayTrendPoint[] = [];
+
+  for (let offset = -13; offset <= 0; offset++) {
+    const iso = getTodayISO(offset);
+    const rec = state.days[iso];
+    const dayNum = String(Number(iso.slice(8, 10)));
+    const routinePct = rec
+      ? Math.min(100, Math.round((rec.completedRoutines.length / totalRoutines) * 100))
+      : 0;
+    const steps = rec?.stepsCount ?? rec?.goalValues[STEP_GOAL_ID] ?? 0;
+    const focusMin = (rec?.focusMinutes ?? 0) + (rec?.blockedMinutes ?? 0);
+
+    points.push({
+      iso,
+      dayNum,
+      routinePct,
+      steps,
+      focusMin,
+      isToday: offset === 0,
+    });
+  }
+  return points;
+}
+

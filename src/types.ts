@@ -1,5 +1,9 @@
 export type TabKey = 'hoy' | 'metas' | 'calendario' | 'espacio' | 'calma';
 
+export type ThemePreference = 'nordic' | 'night' | 'auto';
+
+export type AmbientSoundKey = 'none' | 'rain' | 'brown' | 'wind';
+
 export type GoalCategory =
   | 'espiritual'
   | 'lectura'
@@ -67,6 +71,13 @@ export interface IfThenRule {
   thenAction: string;
 }
 
+export interface ReminderSettings {
+  enabled: boolean;
+  morningTime: string; // HH:MM
+  afternoonTime: string; // HH:MM
+  nightTime: string; // HH:MM
+}
+
 export interface DailyRecord {
   date: string; // YYYY-MM-DD
   goalValues: Record<string, number>;
@@ -82,9 +93,10 @@ export interface DailyRecord {
 
 export interface KalmaState {
   userName: string;
-  theme: 'nordic' | 'night';
+  theme: ThemePreference;
   stepGoal: number;
   pedometerGranted?: boolean;
+  reminders: ReminderSettings;
   goals: Goal[];
   routines: RoutineStep[];
   books: BookItem[];

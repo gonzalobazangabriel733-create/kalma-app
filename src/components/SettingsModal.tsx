@@ -1,6 +1,22 @@
-import React, { useRef, useState } from 'react';
-import { Download, Moon, Smartphone, Sun, Upload } from 'lucide-react';
-import type { KalmaState } from '../types';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Bell,
+  Check,
+  Download,
+  Footprints,
+  Lock,
+  Moon,
+  Shield,
+  Smartphone,
+  Sun,
+  Upload,
+  User,
+} from 'lucide-react';
+import type { KalmaState, ReminderSettings, ThemePreference } from '../types';
+import {
+  kalmaNative,
+  type NativePermissionStatus,
+} from '../native/kalmaNative';
 
 export interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -11,7 +27,10 @@ interface SettingsModalProps {
   state: KalmaState;
   installPrompt: BeforeInstallPromptEvent | null;
   onClose: () => void;
-  onToggleTheme: () => void;
+  onSetThemePreference: (theme: ThemePreference) => void;
+  onUpdateUserName: (name: string) => void;
+  onUpdateReminders: (reminders: ReminderSettings) => void;
+  onRequestStepSensor: () => void;
   onTriggerInstall: () => void;
   onImportState: (next: KalmaState) => void;
 }
@@ -20,12 +39,37 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   state,
   installPrompt,
   onClose,
-  onToggleTheme,
+  onSetThemePreference,
+  onUpdateUserName,
+  onUpdateReminders,
+  onRequestStepSensor,
   onTriggerInstall,
   onImportState,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [importMessage, setImportMessage] = useState('');
+  const [nativePerms, setNativePerms] = useState<NativePermissionStatus | null>(
+    null
+  );
+
+  const isNative = kalmaNative.isNative();
+
+  const refreshPerms = async () => {
+    const status = await kalmaNative.getPermissionStatus();
+    setNativePerms(status);
+  };
+
+  useEffect(() => {
+    if (!isNative) return;
+    void refreshPerms();
+    const onFocus = () => void refreshPerms();
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onFocus);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onFocus);
+    };
+  }, [isNative]);
 
   const handleExport = () => {
     const blob = new Blob([JSON.stringify(state, null, 2)], {
@@ -46,7 +90,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     reader.onload = () => {
       try {
         const parsed = JSON.parse(String(reader.result)) as KalmaState;
-        if (parsed && Array.isArray(parsed.goals) && Array.isArray(parsed.routines)) {
+        if (
+          parsed &&
+          Array.isArray(parsed.goals) &&
+          Array.isArray(parsed.routines)
+        ) {
           onImportState(parsed);
           setImportMessage('Respaldo restaurado correctamente.');
         } else {
@@ -57,6 +105,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       }
     };
     reader.readAsText(file);
+  };
+
+  const handleToggleReminders = async () => {
+    const nextEnabled = !state.reminders.enabled;
+    if (nextEnabled && isNative) {
+      await kalmaNative.requestNotificationPermission();
+      void refreshPerms();
+    }
+    const next = { ...state.reminders, enabled: nextEnabled };
+    onUpdateReminders(next);
   };
 
   return (
@@ -75,9 +133,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             justifyContent: 'space-between',
           }}
         >
-          <h3 id="settings-modal-title" className="section-title" style={{ fontSize: '1.08rem' }}>
-            Ajustes e instalación móvil
-          </h3>
+          <div>
+            <h3
+              id="settings-modal-title"
+              className="section-title"
+              style={{ fontSize: '1.08rem' }}
+            >
+              Centro Kalma 2.0
+            </h3>
+            <span style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
+              {isNative
+                ? 'App Nativa Android (Galaxy S25 Ultra)'
+                : 'Versión Web / PWA'}
+            </span>
+          </div>
           <button
             id="btn-close-settings"
             type="button"
@@ -89,40 +158,169 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </button>
         </div>
 
-        {/* Apariencia Nórdica / Noche Cálida */}
-        <div className="sand-banner">
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '12px',
-            }}
+        {/* 1. Perfil / Saludo personal */}
+        <div className="form-field">
+          <label
+            className="form-label"
+            htmlFor="input-user-name"
+            style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
           >
-            <div>
-              <div style={{ fontSize: '0.88rem', fontWeight: 600 }}>
-                Descanso visual
-              </div>
-              <div style={{ fontSize: '0.77rem', color: 'var(--ink-secondary)' }}>
-                {state.theme === 'nordic'
-                  ? 'Paleta Nórdica (blanco hueso, azul pizarra y arena)'
-                  : 'Negro Foco AMOLED (negros profundos mate sin distracciones)'}
-              </div>
-            </div>
+            <User size={13} />
+            Tu nombre (para el saludo diario)
+          </label>
+          <input
+            id="input-user-name"
+            type="text"
+            className="form-input"
+            placeholder="Ej: Gonza"
+            value={state.userName}
+            onChange={(e) => onUpdateUserName(e.target.value)}
+          />
+        </div>
+
+        {/* 2. Selector de Tema: Nórdico / Negro Foco AMOLED / Auto 20:00 */}
+        <div className="sand-banner" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          <div style={{ fontSize: '0.86rem', fontWeight: 600 }}>
+            Apariencia y descanso visual
+          </div>
+          <div className="segmented-bar">
             <button
-              id="btn-switch-theme"
+              id="btn-theme-nordic"
               type="button"
-              onClick={onToggleTheme}
-              className="btn-primary"
-              style={{ flexShrink: 0, padding: '8px 13px' }}
+              onClick={() => onSetThemePreference('nordic')}
+              className={`segment-btn ${
+                state.theme === 'nordic' ? 'active' : ''
+              }`}
             >
-              {state.theme === 'nordic' ? <Moon size={15} /> : <Sun size={15} />}
-              {state.theme === 'nordic' ? 'Negro Foco' : 'Modo claro'}
+              <Sun size={13} />
+              Nórdico
             </button>
+            <button
+              id="btn-theme-night"
+              type="button"
+              onClick={() => onSetThemePreference('night')}
+              className={`segment-btn ${
+                state.theme === 'night' ? 'active' : ''
+              }`}
+            >
+              <Moon size={13} />
+              Negro Foco
+            </button>
+            <button
+              id="btn-theme-auto"
+              type="button"
+              onClick={() => onSetThemePreference('auto')}
+              className={`segment-btn ${
+                state.theme === 'auto' ? 'active' : ''
+              }`}
+            >
+              Auto 20h
+            </button>
+          </div>
+          <div style={{ fontSize: '0.73rem', color: 'var(--ink-secondary)' }}>
+            {state.theme === 'auto'
+              ? 'Cambia automáticamente a Negro Foco AMOLED de 20:00 a 07:00.'
+              : state.theme === 'night'
+              ? 'Negros profundos mate (#08090B / #000000) optimizados para AMOLED.'
+              : 'Blanco hueso, azul pizarra suave y arena sin sobreestimulación.'}
           </div>
         </div>
 
-        {/* Guía de Instalación como App Nativa PWA */}
+        {/* 3. Centro de Permisos Nativos Android (visible y funcional en APK) */}
+        {isNative && (
+          <div
+            style={{
+              padding: '14px',
+              borderRadius: 'var(--radius-md)',
+              border: '1px solid var(--border-defined)',
+              backgroundColor: 'var(--bg-page)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '10px',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
+              <Shield size={16} color="var(--slate)" />
+              <strong style={{ fontSize: '0.88rem' }}>
+                Permisos nativos del teléfono
+              </strong>
+            </div>
+
+            {/* Permiso Podómetro Hardware 24/7 */}
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '8px',
+              }}
+            >
+              <div style={{ fontSize: '0.79rem' }}>
+                <div style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: '5px' }}>
+                  <Footprints size={13} /> Podómetro 24/7 (Hardware)
+                </div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
+                  Cuenta pasos incluso con la app cerrada
+                </div>
+              </div>
+              {nativePerms?.activityRecognition ? (
+                <span className="quiet-badge lichen">
+                  <Check size={12} /> Activo
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onRequestStepSensor();
+                    setTimeout(() => void refreshPerms(), 1200);
+                  }}
+                  className="btn-slate-tint"
+                  style={{ padding: '6px 10px', fontSize: '0.75rem' }}
+                >
+                  Activar
+                </button>
+              )}
+            </div>
+
+            {/* Permiso Bloqueador Real de Apps (Accesibilidad Android) */}
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '8px',
+                paddingTop: '8px',
+                borderTop: '1px solid var(--border-hairline)',
+              }}
+            >
+              <div style={{ fontSize: '0.79rem' }}>
+                <div style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: '5px' }}>
+                  <Lock size={13} /> Bloqueador real de IG / TikTok
+                </div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
+                  Habilitá “Kalma Escudo” en Accesibilidad
+                </div>
+              </div>
+              {nativePerms?.accessibilityBlocker ? (
+                <span className="quiet-badge lichen">
+                  <Check size={12} /> Blindado
+                </span>
+              ) : (
+                <button
+                  id="btn-open-native-accessibility"
+                  type="button"
+                  onClick={() => void kalmaNative.openAccessibilitySettings()}
+                  className="btn-primary"
+                  style={{ padding: '6px 10px', fontSize: '0.75rem' }}
+                >
+                  Habilitar
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* 4. Recordatorios Serenos de Rutina */}
         <div
           style={{
             padding: '14px',
@@ -134,44 +332,132 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             gap: '10px',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Smartphone size={17} color="var(--slate)" />
-            <strong style={{ fontSize: '0.9rem' }}>
-              Instalar Kalma en tu celular (funciona sin internet)
-            </strong>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '8px',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
+              <Bell size={15} color="var(--slate)" />
+              <strong style={{ fontSize: '0.86rem' }}>
+                Recordatorios serenos de rutina
+              </strong>
+            </div>
+            <button
+              id="btn-toggle-reminders"
+              type="button"
+              onClick={handleToggleReminders}
+              className={state.reminders.enabled ? 'btn-slate-tint' : 'btn-soft'}
+              style={{ padding: '5px 11px', fontSize: '0.75rem' }}
+            >
+              {state.reminders.enabled ? 'Activos' : 'Activar'}
+            </button>
           </div>
 
-          {installPrompt ? (
-            <button
-              id="btn-install-pwa-direct"
-              type="button"
-              onClick={onTriggerInstall}
-              className="btn-primary"
-            >
-              Instalar ahora en mi pantalla de inicio
-            </button>
-          ) : (
+          {state.reminders.enabled && (
             <div
               style={{
-                fontSize: '0.8rem',
-                color: 'var(--ink-secondary)',
-                lineHeight: 1.5,
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '6px',
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr 1fr',
+                gap: '8px',
               }}
             >
-              <div>
-                <strong>En Android (Chrome):</strong> tocá el menú <strong>⋮</strong> arriba a la derecha y elegí <em>“Instalar aplicación”</em> o <em>“Agregar a la pantalla principal”</em>.
+              <div className="form-field">
+                <label className="form-label" htmlFor="rem-morning">
+                  Mañana
+                </label>
+                <input
+                  id="rem-morning"
+                  type="time"
+                  className="form-input"
+                  style={{ padding: '7px 8px', fontSize: '0.8rem' }}
+                  value={state.reminders.morningTime}
+                  onChange={(e) =>
+                    onUpdateReminders({
+                      ...state.reminders,
+                      morningTime: e.target.value,
+                    })
+                  }
+                />
               </div>
-              <div>
-                <strong>En iPhone (Safari):</strong> tocá el botón <strong>Compartir</strong> abajo y seleccioná <em>“Agregar a inicio”</em>. Se abrirá a pantalla completa sin barras del navegador.
+              <div className="form-field">
+                <label className="form-label" htmlFor="rem-afternoon">
+                  Tarde
+                </label>
+                <input
+                  id="rem-afternoon"
+                  type="time"
+                  className="form-input"
+                  style={{ padding: '7px 8px', fontSize: '0.8rem' }}
+                  value={state.reminders.afternoonTime}
+                  onChange={(e) =>
+                    onUpdateReminders({
+                      ...state.reminders,
+                      afternoonTime: e.target.value,
+                    })
+                  }
+                />
+              </div>
+              <div className="form-field">
+                <label className="form-label" htmlFor="rem-night">
+                  Cierre noche
+                </label>
+                <input
+                  id="rem-night"
+                  type="time"
+                  className="form-input"
+                  style={{ padding: '7px 8px', fontSize: '0.8rem' }}
+                  value={state.reminders.nightTime}
+                  onChange={(e) =>
+                    onUpdateReminders({
+                      ...state.reminders,
+                      nightTime: e.target.value,
+                    })
+                  }
+                />
               </div>
             </div>
           )}
         </div>
 
-        {/* Respaldo Local Privado */}
+        {/* 5. Instalación PWA (solo si está en navegador web) */}
+        {!isNative && (
+          <div
+            style={{
+              padding: '12px 14px',
+              borderRadius: 'var(--radius-md)',
+              border: '1px solid var(--border-hairline)',
+              backgroundColor: 'var(--bg-page)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '8px',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
+              <Smartphone size={16} color="var(--slate)" />
+              <strong style={{ fontSize: '0.86rem' }}>Instalar en celular</strong>
+            </div>
+            {installPrompt ? (
+              <button
+                id="btn-install-pwa-direct"
+                type="button"
+                onClick={onTriggerInstall}
+                className="btn-primary"
+              >
+                Instalar ahora en pantalla de inicio
+              </button>
+            ) : (
+              <div style={{ fontSize: '0.76rem', color: 'var(--ink-secondary)', lineHeight: 1.45 }}>
+                Usá la APK nativa en Android para desbloquear el podómetro 24/7 y el bloqueador real de Instagram/TikTok, o instalá esta PWA desde el menú <strong>⋮</strong> de Chrome.
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* 6. Respaldo Local Privado */}
         <div
           style={{
             padding: '14px',
@@ -184,11 +470,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           }}
         >
           <div>
-            <strong style={{ fontSize: '0.88rem', display: 'block' }}>
-              Tus datos son 100% privados
+            <strong style={{ fontSize: '0.86rem', display: 'block' }}>
+              Copia de seguridad local (100% privada)
             </strong>
-            <span style={{ fontSize: '0.77rem', color: 'var(--ink-secondary)' }}>
-              Todo se guarda en tu dispositivo sin cuentas ni rastreo. Podés guardar una copia de seguridad cuando quieras.
+            <span style={{ fontSize: '0.75rem', color: 'var(--ink-secondary)' }}>
+              Exportá tus datos de la PWA e importalos dentro de tu APK nativa sin perder ni un día.
             </span>
           </div>
 
@@ -201,7 +487,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               style={{ flex: 1 }}
             >
               <Download size={15} />
-              Exportar copia
+              Exportar
             </button>
             <button
               id="btn-import-backup"
@@ -211,7 +497,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               style={{ flex: 1 }}
             >
               <Upload size={15} />
-              Restaurar copia
+              Restaurar
             </button>
             <input
               ref={fileInputRef}
@@ -223,7 +509,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
 
           {importMessage && (
-            <div style={{ fontSize: '0.78rem', color: 'var(--lichen)', fontWeight: 600 }}>
+            <div
+              style={{
+                fontSize: '0.78rem',
+                color: 'var(--lichen)',
+                fontWeight: 600,
+              }}
+            >
               {importMessage}
             </div>
           )}

@@ -1,0 +1,9 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Kalma</string>
+    <string name="title_activity_main">Kalma</string>
+    <string name="package_name">app.kalma.discipline</string>
+    <string name="custom_url_scheme">app.kalma.discipline</string>
+    <string name="blocker_service_label">Kalma Escudo Anti-Scroll</string>
+    <string name="blocker_service_description">Detecta cuando abrís una red social bloqueada durante tu sesión de Bloqueo Negro de Foco y te devuelve a Kalma. No lee tu pantalla ni registra lo que escribís.</string>
+</resources>

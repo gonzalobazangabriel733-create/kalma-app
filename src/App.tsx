@@ -16,19 +16,23 @@ import type {
   KalmaState,
   NightClosure,
   PrayerNote,
+  ReminderSettings,
   RoutinePeriod,
   RoutineStep,
   ScrollTriggerKey,
   TabKey,
+  ThemePreference,
 } from './types';
 import {
   STEP_GOAL_ID,
   ensureDayRecord,
   getTodayISO,
   loadState,
+  resolveEffectiveTheme,
   saveState,
 } from './store';
 import { usePedometer } from './hooks/usePedometer';
+import { kalmaNative } from './native/kalmaNative';
 import { HoyView } from './components/HoyView';
 import { MetasView } from './components/MetasView';
 import { CalendarioView } from './components/CalendarioView';
@@ -68,23 +72,25 @@ export const App: React.FC = () => {
 
   const todayISO = getTodayISO();
   const todayRecord = ensureDayRecord(state, todayISO);
+  const effectiveTheme = resolveEffectiveTheme(state.theme);
 
   // Persist changes locally
   useEffect(() => {
     saveState(state);
   }, [state]);
 
-  // Apply Nordic light or Focus Black AMOLED theme + meta theme-color
+  // Apply Nordic light or Focus Black AMOLED theme + Android system bar colors
   useEffect(() => {
-    document.documentElement.setAttribute('data-theme', state.theme);
+    document.documentElement.setAttribute('data-theme', effectiveTheme);
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
       metaTheme.setAttribute(
         'content',
-        state.theme === 'night' ? '#08090B' : '#F6F5F0'
+        effectiveTheme === 'night' ? '#08090B' : '#F6F5F0'
       );
     }
-  }, [state.theme]);
+    void kalmaNative.setSystemBarTheme(effectiveTheme === 'night', false);
+  }, [effectiveTheme]);
 
   // Listen for PWA install prompt on Android/Chrome
   useEffect(() => {
@@ -155,6 +161,36 @@ export const App: React.FC = () => {
     [todayISO]
   );
 
+  const handleHardwareStepsSynced = useCallback(
+    (hardwareSteps: number) => {
+      setState((prev) => {
+        const rec = ensureDayRecord(prev, todayISO);
+        const existing = rec.stepsCount ?? rec.goalValues[STEP_GOAL_ID] ?? 0;
+        const merged = Math.max(existing, Math.round(hardwareSteps));
+        if (merged === existing) return prev;
+        const stepGoalObj = prev.goals.find(
+          (g) => g.id === STEP_GOAL_ID || g.unit === 'pasos'
+        );
+        const nextGoalValues = { ...rec.goalValues };
+        if (stepGoalObj) {
+          nextGoalValues[stepGoalObj.id] = merged;
+        }
+        return {
+          ...prev,
+          days: {
+            ...prev.days,
+            [todayISO]: {
+              ...rec,
+              stepsCount: merged,
+              goalValues: nextGoalValues,
+            },
+          },
+        };
+      });
+    },
+    [todayISO]
+  );
+
   const handleUpdateStepGoal = useCallback((newGoal: number) => {
     const cleanTarget = Math.max(500, Math.round(newGoal));
     setState((prev) => ({
@@ -175,8 +211,10 @@ export const App: React.FC = () => {
     startPedometer,
     stopPedometer,
     toggleKeepAwake,
+    syncNativeHardwareSteps,
   } = usePedometer({
     onStepsDetected: handleAddSteps,
+    onHardwareStepsSynced: handleHardwareStepsSynced,
   });
 
   const handleStartSensor = async () => {
@@ -193,11 +231,24 @@ export const App: React.FC = () => {
     setInstallPrompt(null);
   };
 
-  const handleToggleTheme = () => {
+  const handleQuickToggleTheme = () => {
     setState((prev) => ({
       ...prev,
-      theme: prev.theme === 'nordic' ? 'night' : 'nordic',
+      theme: effectiveTheme === 'nordic' ? 'night' : 'nordic',
     }));
+  };
+
+  const handleSetThemePreference = (theme: ThemePreference) => {
+    setState((prev) => ({ ...prev, theme }));
+  };
+
+  const handleUpdateUserName = (userName: string) => {
+    setState((prev) => ({ ...prev, userName }));
+  };
+
+  const handleUpdateReminders = (reminders: ReminderSettings) => {
+    setState((prev) => ({ ...prev, reminders }));
+    void kalmaNative.scheduleDailyReminders(reminders);
   };
 
   // Routine handlers
@@ -310,14 +361,14 @@ export const App: React.FC = () => {
     }));
   };
 
-  const handleUpdateIntention = (text: string) => {
+  const handleUpdateIntentionForDate = (dateISO: string, text: string) => {
     setState((prev) => {
-      const rec = ensureDayRecord(prev, todayISO);
+      const rec = ensureDayRecord(prev, dateISO);
       return {
         ...prev,
         days: {
           ...prev.days,
-          [todayISO]: { ...rec, intention: text },
+          [dateISO]: { ...rec, intention: text },
         },
       };
     });
@@ -353,7 +404,7 @@ export const App: React.FC = () => {
 
       return {
         ...prev,
-        theme: 'night',
+        theme: prev.theme === 'auto' ? 'auto' : 'night',
         prayers: nextPrayers,
         days: {
           ...prev.days,
@@ -371,10 +422,14 @@ export const App: React.FC = () => {
     });
   };
 
-  // Goal handlers
-  const handleUpdateGoalValue = (goalId: string, delta: number) => {
+  // Goal handlers (for today or retroactive date from Calendar)
+  const handleUpdateGoalForDate = (
+    dateISO: string,
+    goalId: string,
+    delta: number
+  ) => {
     setState((prev) => {
-      const rec = ensureDayRecord(prev, todayISO);
+      const rec = ensureDayRecord(prev, dateISO);
       const goal = prev.goals.find((g) => g.id === goalId);
       const isStepGoal = goalId === STEP_GOAL_ID || goal?.unit === 'pasos';
       const current = isStepGoal
@@ -390,7 +445,7 @@ export const App: React.FC = () => {
         ...prev,
         days: {
           ...prev.days,
-          [todayISO]: {
+          [dateISO]: {
             ...rec,
             stepsCount: isStepGoal ? nextVal : rec.stepsCount,
             goalValues: {
@@ -401,6 +456,10 @@ export const App: React.FC = () => {
         },
       };
     });
+  };
+
+  const handleUpdateGoalValue = (goalId: string, delta: number) => {
+    handleUpdateGoalForDate(todayISO, goalId, delta);
   };
 
   const handleCreateGoal = (newGoalData: Omit<Goal, 'id' | 'createdAt'>) => {
@@ -535,7 +594,9 @@ export const App: React.FC = () => {
     setState((prev) => {
       const remaining = prev.books.filter((b) => b.id !== bookId);
       const nextActive =
-        prev.activeBookId === bookId ? remaining[0]?.id ?? null : prev.activeBookId;
+        prev.activeBookId === bookId
+          ? remaining[0]?.id ?? null
+          : prev.activeBookId;
       return {
         ...prev,
         books: remaining,
@@ -805,19 +866,23 @@ export const App: React.FC = () => {
               id="btn-header-theme"
               type="button"
               aria-label="Cambiar entre Blanco Nórdico y Negro Foco"
-              onClick={handleToggleTheme}
+              onClick={handleQuickToggleTheme}
               className="icon-btn"
               title="Cambiar entre Blanco Nórdico y Negro Foco AMOLED"
             >
-              {state.theme === 'nordic' ? <Moon size={17} /> : <Sun size={17} />}
+              {effectiveTheme === 'nordic' ? (
+                <Moon size={17} />
+              ) : (
+                <Sun size={17} />
+              )}
             </button>
             <button
               id="btn-header-settings"
               type="button"
-              aria-label="Ajustes e instalación"
+              aria-label="Ajustes y permisos nativos"
               onClick={() => setShowSettings(true)}
               className="icon-btn"
-              title="Instalar en celular y copia de seguridad"
+              title="Ajustes, permisos nativos y respaldo"
             >
               <SlidersHorizontal size={17} />
             </button>
@@ -825,7 +890,7 @@ export const App: React.FC = () => {
         </header>
 
         <main className="screen-content">
-          {installPrompt && (
+          {installPrompt && !kalmaNative.isNative() && (
             <div
               className="nordic-card"
               style={{
@@ -848,7 +913,9 @@ export const App: React.FC = () => {
                 >
                   Instalar Kalma en tu Galaxy
                 </div>
-                <div style={{ fontSize: '0.75rem', color: 'var(--ink-secondary)' }}>
+                <div
+                  style={{ fontSize: '0.75rem', color: 'var(--ink-secondary)' }}
+                >
                   Agregala a tu cajón de apps para usarla a pantalla completa y sin conexión
                 </div>
               </div>
@@ -873,6 +940,7 @@ export const App: React.FC = () => {
               keepAwake={keepAwake}
               onStartSensor={handleStartSensor}
               onStopSensor={stopPedometer}
+              onSyncHardware={() => void syncNativeHardwareSteps()}
               onToggleKeepAwake={toggleKeepAwake}
               onAddSteps={handleAddSteps}
               onSetExactSteps={handleSetExactSteps}
@@ -882,7 +950,9 @@ export const App: React.FC = () => {
               onAddRoutineStep={handleAddRoutineStep}
               onEditRoutineStep={handleEditRoutineStep}
               onDeleteRoutineStep={handleDeleteRoutineStep}
-              onUpdateIntention={handleUpdateIntention}
+              onUpdateIntention={(text) =>
+                handleUpdateIntentionForDate(todayISO, text)
+              }
               onQuickGoalDelta={handleUpdateGoalValue}
               onNavigateTab={handleTabSwitch}
               onOpenAntiScrollPause={openAntiScrollRescue}
@@ -902,7 +972,13 @@ export const App: React.FC = () => {
             />
           )}
 
-          {activeTab === 'calendario' && <CalendarioView state={state} />}
+          {activeTab === 'calendario' && (
+            <CalendarioView
+              state={state}
+              onUpdateGoalForDate={handleUpdateGoalForDate}
+              onUpdateIntentionForDate={handleUpdateIntentionForDate}
+            />
+          )}
 
           {activeTab === 'espacio' && (
             <EspacioView
@@ -1022,7 +1098,10 @@ export const App: React.FC = () => {
             state={state}
             installPrompt={installPrompt}
             onClose={() => setShowSettings(false)}
-            onToggleTheme={handleToggleTheme}
+            onSetThemePreference={handleSetThemePreference}
+            onUpdateUserName={handleUpdateUserName}
+            onUpdateReminders={handleUpdateReminders}
+            onRequestStepSensor={() => void handleStartSensor()}
             onTriggerInstall={handleTriggerInstall}
             onImportState={(nextState) => setState(nextState)}
           />

@@ -28,6 +28,7 @@ import {
   calculateDisciplineStreak,
   getLast7Days,
   getPassageForToday,
+  getTimeGreeting,
   getTwoDayRuleStatus,
   hasDayActivity,
   isGoalMet,
@@ -42,6 +43,7 @@ interface HoyViewProps {
   keepAwake: boolean;
   onStartSensor: () => void;
   onStopSensor: () => void;
+  onSyncHardware?: () => void;
   onToggleKeepAwake: () => void;
   onAddSteps: (delta: number) => void;
   onSetExactSteps: (exact: number) => void;
@@ -112,6 +114,7 @@ export const HoyView: React.FC<HoyViewProps> = ({
   keepAwake,
   onStartSensor,
   onStopSensor,
+  onSyncHardware,
   onToggleKeepAwake,
   onAddSteps,
   onSetExactSteps,
@@ -393,9 +396,36 @@ export const HoyView: React.FC<HoyViewProps> = ({
     );
   };
 
+  const allActiveGoals = state.goals.filter((g) => !g.archived);
+  const metGoalsToday = allActiveGoals.filter((g) => {
+    const v =
+      g.id === STEP_GOAL_ID || g.unit === 'pasos'
+        ? stepsToday
+        : todayRecord.goalValues[g.id];
+    return isGoalMet(g, v, true);
+  }).length;
+  const goalsPct =
+    allActiveGoals.length > 0
+      ? Math.round((metGoalsToday / allActiveGoals.length) * 100)
+      : 0;
+  const stepsPct = Math.min(
+    100,
+    Math.round((stepsToday / Math.max(1, state.stepGoal)) * 100)
+  );
+  const dailyScore = Math.round(
+    routinePercent * 0.45 + goalsPct * 0.35 + stepsPct * 0.2
+  );
+
+  const r1 = 44;
+  const r2 = 34;
+  const r3 = 24;
+  const c1 = 2 * Math.PI * r1;
+  const c2 = 2 * Math.PI * r2;
+  const c3 = 2 * Math.PI * r3;
+
   return (
     <>
-      {/* Tarjeta de Enfoque Diario + Racha + Regla "Nunca fallar 2 días seguidos" + Balance Semanal */}
+      {/* Tarjeta Hero: Anillos Concéntricos de Disciplina + Racha + Regla 2 días + Balance 7d */}
       <section className="nordic-card" aria-label="Resumen de disciplina">
         <div
           style={{
@@ -408,24 +438,24 @@ export const HoyView: React.FC<HoyViewProps> = ({
           <div>
             <span
               style={{
-                fontSize: '0.75rem',
+                fontSize: '0.73rem',
                 fontWeight: 600,
                 color: 'var(--ink-muted)',
                 textTransform: 'uppercase',
                 letterSpacing: '0.04em',
               }}
             >
-              Constancia semanal
+              {getTimeGreeting(state.userName)}
             </span>
             <div
               style={{
-                fontSize: '1.08rem',
+                fontSize: '1.05rem',
                 fontWeight: 600,
-                marginTop: '2px',
+                marginTop: '1px',
                 color: 'var(--ink-charcoal)',
               }}
             >
-              {doneRoutines} de {totalRoutines} pasos de rutina hoy
+              Ritmo diario de disciplina
             </div>
           </div>
           <div
@@ -439,11 +469,102 @@ export const HoyView: React.FC<HoyViewProps> = ({
           </div>
         </div>
 
-        <div className="progress-track" style={{ marginBottom: '14px' }}>
-          <div
-            className={`progress-fill ${routinePercent === 100 ? 'done' : ''}`}
-            style={{ width: `${routinePercent}%` }}
-          />
+        <div className="discipline-hero-grid">
+          <div className="discipline-ring-wrap">
+            <svg width="108" height="108" viewBox="0 0 108 108">
+              {/* Tracks */}
+              <circle cx="54" cy="54" r={r1} fill="none" stroke="var(--bg-sand)" strokeWidth="6.5" />
+              <circle cx="54" cy="54" r={r2} fill="none" stroke="var(--bg-sand)" strokeWidth="6.5" />
+              <circle cx="54" cy="54" r={r3} fill="none" stroke="var(--bg-sand)" strokeWidth="6.5" />
+
+              {/* Outer ring: Rutina */}
+              <circle
+                cx="54"
+                cy="54"
+                r={r1}
+                fill="none"
+                stroke="var(--lichen)"
+                strokeWidth="6.5"
+                strokeLinecap="round"
+                strokeDasharray={c1}
+                strokeDashoffset={c1 * (1 - routinePercent / 100)}
+                transform="rotate(-90 54 54)"
+                style={{ transition: 'stroke-dashoffset 0.55s cubic-bezier(0.22, 1, 0.36, 1)' }}
+              />
+              {/* Middle ring: Metas */}
+              <circle
+                cx="54"
+                cy="54"
+                r={r2}
+                fill="none"
+                stroke="var(--slate)"
+                strokeWidth="6.5"
+                strokeLinecap="round"
+                strokeDasharray={c2}
+                strokeDashoffset={c2 * (1 - goalsPct / 100)}
+                transform="rotate(-90 54 54)"
+                style={{ transition: 'stroke-dashoffset 0.55s cubic-bezier(0.22, 1, 0.36, 1)' }}
+              />
+              {/* Inner ring: Pasos */}
+              <circle
+                cx="54"
+                cy="54"
+                r={r3}
+                fill="none"
+                stroke="var(--clay)"
+                strokeWidth="6.5"
+                strokeLinecap="round"
+                strokeDasharray={c3}
+                strokeDashoffset={c3 * (1 - stepsPct / 100)}
+                transform="rotate(-90 54 54)"
+                style={{ transition: 'stroke-dashoffset 0.55s cubic-bezier(0.22, 1, 0.36, 1)' }}
+              />
+            </svg>
+            <div className="discipline-ring-center">
+              <span
+                className="tabular"
+                style={{
+                  fontFamily: 'var(--font-serif)',
+                  fontSize: '1.12rem',
+                  fontWeight: 500,
+                  color: 'var(--ink-charcoal)',
+                  lineHeight: 1,
+                }}
+              >
+                {dailyScore}%
+              </span>
+            </div>
+          </div>
+
+          <div className="pillar-legend">
+            <div className="pillar-row">
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: 'var(--ink-secondary)' }}>
+                <span className="pillar-dot" style={{ backgroundColor: 'var(--lichen)' }} />
+                Rutina
+              </span>
+              <span className="tabular" style={{ fontWeight: 600 }}>
+                {doneRoutines}/{totalRoutines}
+              </span>
+            </div>
+            <div className="pillar-row">
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: 'var(--ink-secondary)' }}>
+                <span className="pillar-dot" style={{ backgroundColor: 'var(--slate)' }} />
+                Metas
+              </span>
+              <span className="tabular" style={{ fontWeight: 600 }}>
+                {metGoalsToday}/{allActiveGoals.length}
+              </span>
+            </div>
+            <div className="pillar-row">
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: 'var(--ink-secondary)' }}>
+                <span className="pillar-dot" style={{ backgroundColor: 'var(--clay)' }} />
+                Pasos
+              </span>
+              <span className="tabular" style={{ fontWeight: 600 }}>
+                {stepsToday.toLocaleString('es-AR')}
+              </span>
+            </div>
+          </div>
         </div>
 
         <div className="week-dots">
@@ -679,6 +800,7 @@ export const HoyView: React.FC<HoyViewProps> = ({
         keepAwake={keepAwake}
         onStartSensor={onStartSensor}
         onStopSensor={onStopSensor}
+        onSyncHardware={onSyncHardware}
         onToggleKeepAwake={onToggleKeepAwake}
         onAddSteps={onAddSteps}
         onSetExactSteps={onSetExactSteps}

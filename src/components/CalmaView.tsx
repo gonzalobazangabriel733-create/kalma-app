@@ -10,11 +10,20 @@ import {
   ShieldCheck,
   Trash2,
   Unlock,
+  Volume2,
+  VolumeX,
   Wind,
   X,
 } from 'lucide-react';
-import type { DailyRecord, IfThenRule, ScrollTriggerKey } from '../types';
+import type {
+  AmbientSoundKey,
+  DailyRecord,
+  IfThenRule,
+  ScrollTriggerKey,
+} from '../types';
 import { SCROLL_TRIGGER_LABELS } from '../store';
+import { AMBIENT_SOUND_LABELS, ambientAudio } from '../utils/ambientAudio';
+import { kalmaNative } from '../native/kalmaNative';
 
 interface CalmaViewProps {
   todayRecord: DailyRecord;
@@ -43,6 +52,8 @@ const FOCUS_PRESETS = [
   { label: 'Enfoque profundo', minutes: 25 },
   { label: 'Ejercicio / Movimiento', minutes: 30 },
 ];
+
+const SOUND_KEYS: AmbientSoundKey[] = ['none', 'rain', 'brown', 'wind'];
 
 function playGentleChime() {
   try {
@@ -81,6 +92,13 @@ export const CalmaView: React.FC<CalmaViewProps> = ({
   onEditIfThenRule,
   onDeleteIfThenRule,
 }) => {
+  const isNative = kalmaNative.isNative();
+
+  // Native Android Accessibility Blocker status
+  const [nativeAccessibilityEnabled, setNativeAccessibilityEnabled] =
+    useState(false);
+  const [nativeInterceptions, setNativeInterceptions] = useState(0);
+
   // Temporary App Blocker (Focus Black AMOLED) state
   const [selectedApps, setSelectedApps] = useState<string[]>(() =>
     blockedApps.slice(0, 2)
@@ -92,6 +110,12 @@ export const CalmaView: React.FC<CalmaViewProps> = ({
   const [editAppsMode, setEditAppsMode] = useState(false);
   const [customAppName, setCustomAppName] = useState('');
   const [showSamsungTip, setShowSamsungTip] = useState(false);
+
+  // Offline Ambient Soundscape state
+  const [ambientSound, setAmbientSound] = useState<AmbientSoundKey>(() =>
+    ambientAudio.getCurrent()
+  );
+  const [soundVolume, setSoundVolume] = useState(0.4);
 
   // 3.5-second press-and-hold friction to unlock early
   const [holdProgress, setHoldProgress] = useState(0);
@@ -119,6 +143,29 @@ export const CalmaView: React.FC<CalmaViewProps> = ({
   const [selectedMinutes, setSelectedMinutes] = useState(20);
   const [secondsLeft, setSecondsLeft] = useState(20 * 60);
   const [timerRunning, setTimerRunning] = useState(false);
+
+  // Sync native Android Accessibility & active OS blocker status
+  useEffect(() => {
+    if (!isNative) return;
+    const syncNative = async () => {
+      const perms = await kalmaNative.getPermissionStatus();
+      setNativeAccessibilityEnabled(perms.accessibilityBlocker);
+      const bState = await kalmaNative.getBlockerState();
+      if (bState) {
+        setNativeInterceptions(bState.interceptionCount);
+        if (bState.active && bState.remainingMs > 1000) {
+          setLockSecondsLeft(Math.ceil(bState.remainingMs / 1000));
+          setLockActive(true);
+        }
+      }
+    };
+    void syncNative();
+    const onVis = () => {
+      if (document.visibilityState === 'visible') void syncNative();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, [isNative]);
 
   useEffect(() => {
     if (autoStartBreathing) {
@@ -155,11 +202,15 @@ export const CalmaView: React.FC<CalmaViewProps> = ({
   // Focus Lock AMOLED countdown
   useEffect(() => {
     if (!lockActive) return;
+    void kalmaNative.setSystemBarTheme(true, true);
     const id = window.setInterval(() => {
       setLockSecondsLeft((prev) => {
         if (prev <= 1) {
           setLockActive(false);
           playGentleChime();
+          ambientAudio.stop();
+          setAmbientSound('none');
+          void kalmaNative.stopAppBlocker();
           onRecordBlockedMinutes(blockDurationMin);
           if (document.fullscreenElement) {
             document.exitFullscreen?.().catch(() => {});
@@ -184,6 +235,8 @@ export const CalmaView: React.FC<CalmaViewProps> = ({
         if (prev <= 1) {
           setTimerRunning(false);
           playGentleChime();
+          ambientAudio.stop();
+          setAmbientSound('none');
           onRecordFocusMinutes(selectedMinutes);
           return selectedMinutes * 60;
         }
@@ -192,6 +245,16 @@ export const CalmaView: React.FC<CalmaViewProps> = ({
     }, 1000);
     return () => clearInterval(id);
   }, [timerRunning, selectedMinutes, onRecordFocusMinutes]);
+
+  const handleSelectAmbientSound = (sound: AmbientSoundKey) => {
+    setAmbientSound(sound);
+    ambientAudio.play(sound, soundVolume);
+  };
+
+  const handleVolumeChange = (val: number) => {
+    setSoundVolume(val);
+    ambientAudio.setVolume(val);
+  };
 
   const toggleAppSelection = (app: string) => {
     setSelectedApps((prev) =>
@@ -217,13 +280,18 @@ export const CalmaView: React.FC<CalmaViewProps> = ({
     setLockSecondsLeft(blockDurationMin * 60);
     setLockActive(true);
     setHoldProgress(0);
+    void kalmaNative.vibrate(15);
+
+    if (isNative) {
+      await kalmaNative.startAppBlocker(blockDurationMin, apps);
+    }
 
     try {
       if (document.documentElement.requestFullscreen) {
         await document.documentElement.requestFullscreen();
       }
     } catch {
-      // Fullscreen optional if iframe/browser restricts it
+      // Optional fullscreen
     }
 
     if ('wakeLock' in navigator) {
@@ -244,6 +312,9 @@ export const CalmaView: React.FC<CalmaViewProps> = ({
     }
     setLockActive(false);
     setHoldProgress(0);
+    ambientAudio.stop();
+    setAmbientSound('none');
+    void kalmaNative.stopAppBlocker();
     if (document.fullscreenElement) {
       document.exitFullscreen?.().catch(() => {});
     }
@@ -258,14 +329,15 @@ export const CalmaView: React.FC<CalmaViewProps> = ({
     const start = performance.now();
     const HOLD_DURATION_MS = 3500;
     holdTimerRef.current = window.setInterval(() => {
-      const ratio = Math.min(1, (performance.now() - start) / HOLD_DURATION_MS);
+      const ratio = Math.min(
+        1,
+        (performance.now() - start) / HOLD_DURATION_MS
+      );
       setHoldProgress(ratio);
       if (ratio >= 1) {
         if (holdTimerRef.current) window.clearInterval(holdTimerRef.current);
         holdTimerRef.current = null;
-        if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-          navigator.vibrate?.(25);
-        }
+        void kalmaNative.vibrate(25);
         stopFocusBlackLockEarly();
       }
     }, 50);
@@ -280,6 +352,7 @@ export const CalmaView: React.FC<CalmaViewProps> = ({
   };
 
   const handleImpulseVictory = () => {
+    void kalmaNative.vibrate(12);
     onRecordScrollImpulsePaused(selectedTrigger);
     setBreathingActive(false);
     setImpulseLoggedFeedback(true);
@@ -368,6 +441,62 @@ export const CalmaView: React.FC<CalmaViewProps> = ({
           </span>
         </div>
 
+        {/* Estado del Bloqueo Nativo Android en APK */}
+        {isNative && (
+          <div
+            style={{
+              marginBottom: '11px',
+              padding: '9px 11px',
+              borderRadius: '10px',
+              backgroundColor: nativeAccessibilityEnabled
+                ? '#141F19'
+                : '#191B20',
+              border: `1px solid ${
+                nativeAccessibilityEnabled ? '#284031' : '#2D333D'
+              }`,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '8px',
+            }}
+          >
+            <div style={{ fontSize: '0.75rem', color: '#D0D5DC', lineHeight: 1.35 }}>
+              {nativeAccessibilityEnabled ? (
+                <>
+                  <strong style={{ color: '#95B5A0' }}>Escudo Android activo</strong>
+                  {' • '}Intercepta IG/TikTok a nivel sistema
+                  {nativeInterceptions > 0
+                    ? ` (${nativeInterceptions} bloqueos)`
+                    : ''}
+                </>
+              ) : (
+                <>
+                  <strong style={{ color: '#F0EEE9' }}>Bloqueo real en Android:</strong>{' '}
+                  activá “Kalma Escudo” en Accesibilidad para cerrar IG automáticamente.
+                </>
+              )}
+            </div>
+            {!nativeAccessibilityEnabled && (
+              <button
+                type="button"
+                onClick={() => void kalmaNative.openAccessibilitySettings()}
+                style={{
+                  padding: '6px 10px',
+                  borderRadius: '8px',
+                  backgroundColor: '#F0EEE9',
+                  color: '#0B0D10',
+                  fontSize: '0.73rem',
+                  fontWeight: 600,
+                  whiteSpace: 'nowrap',
+                  flexShrink: 0,
+                }}
+              >
+                Activar
+              </button>
+            )}
+          </div>
+        )}
+
         <p
           style={{
             margin: '0 0 12px',
@@ -376,7 +505,7 @@ export const CalmaView: React.FC<CalmaViewProps> = ({
             lineHeight: 1.45,
           }}
         >
-          Elegí qué apps vas a dejar fuera de alcance (ej. Instagram o TikTok) y bloqueá la pantalla en negro puro AMOLED para cortar cualquier tentación visual.
+          Elegí qué apps dejar fuera de alcance y activá la bóveda en negro puro AMOLED con sonido de foco opcional.
         </p>
 
         {/* Selección de apps a bloquear */}
@@ -451,7 +580,7 @@ export const CalmaView: React.FC<CalmaViewProps> = ({
             <input
               id="input-custom-blocked-app"
               type="text"
-              placeholder="Ej: Threads, Juegos, WhatsApp..."
+              placeholder="Ej: Threads, Facebook, YouTube, Reddit..."
               value={customAppName}
               onChange={(e) => setCustomAppName(e.target.value)}
               style={{
@@ -525,47 +654,105 @@ export const CalmaView: React.FC<CalmaViewProps> = ({
           Activar bloqueo en negro ({blockDurationMin} min)
         </button>
 
-        <button
-          id="btn-toggle-s25-block-tip"
-          type="button"
-          onClick={() => setShowSamsungTip((v) => !v)}
-          style={{
-            marginTop: '10px',
-            width: '100%',
-            textAlign: 'center',
-            fontSize: '0.74rem',
-            color: '#889099',
-          }}
-        >
-          {showSamsungTip
-            ? 'Ocultar guía de bloqueo nativo en S25 Ultra ↑'
-            : '¿Cómo bloquear también el ícono de IG en tu S25 Ultra? ↓'}
-        </button>
+        {!isNative && (
+          <>
+            <button
+              id="btn-toggle-s25-block-tip"
+              type="button"
+              onClick={() => setShowSamsungTip((v) => !v)}
+              style={{
+                marginTop: '10px',
+                width: '100%',
+                textAlign: 'center',
+                fontSize: '0.74rem',
+                color: '#889099',
+              }}
+            >
+              {showSamsungTip
+                ? 'Ocultar guía ↑'
+                : 'En la APK nativa bloquea Instagram automáticamente ↓'}
+            </button>
 
-        {showSamsungTip && (
+            {showSamsungTip && (
+              <div
+                style={{
+                  marginTop: '10px',
+                  padding: '11px 12px',
+                  borderRadius: '10px',
+                  backgroundColor: '#13161A',
+                  border: '1px solid #242930',
+                  fontSize: '0.76rem',
+                  color: '#B2B8BF',
+                  lineHeight: 1.5,
+                }}
+              >
+                Al instalar la <strong>APK nativa de Kalma</strong> en tu Galaxy S25 Ultra y activar <em>“Kalma Escudo”</em> en Accesibilidad, si tocás Instagram o TikTok durante el bloqueo, Kalma te devuelve al instante a esta bóveda negra.
+              </div>
+            )}
+          </>
+        )}
+      </section>
+
+      {/* 2. SONIDOS AMBIENTALES DE FOCO (100% OFFLINE) */}
+      <section className="nordic-card" aria-label="Sonidos ambientales de foco">
+        <div className="section-header" style={{ alignItems: 'center' }}>
+          <h2
+            className="section-title"
+            style={{ display: 'flex', alignItems: 'center', gap: '7px' }}
+          >
+            {ambientSound === 'none' ? (
+              <VolumeX size={16} color="var(--ink-muted)" />
+            ) : (
+              <Volume2 size={16} color="var(--slate)" />
+            )}
+            Ambiente sonoro (offline)
+          </h2>
+          <span className="section-meta">
+            {AMBIENT_SOUND_LABELS[ambientSound]}
+          </span>
+        </div>
+
+        <div className="sound-strip">
+          {SOUND_KEYS.map((sKey) => (
+            <button
+              key={sKey}
+              id={`btn-sound-${sKey}`}
+              type="button"
+              onClick={() => handleSelectAmbientSound(sKey)}
+              className={`sound-chip ${ambientSound === sKey ? 'active' : ''}`}
+            >
+              {AMBIENT_SOUND_LABELS[sKey]}
+            </button>
+          ))}
+        </div>
+
+        {ambientSound !== 'none' && (
           <div
             style={{
               marginTop: '10px',
-              padding: '11px 12px',
-              borderRadius: '10px',
-              backgroundColor: '#13161A',
-              border: '1px solid #242930',
-              fontSize: '0.76rem',
-              color: '#B2B8BF',
-              lineHeight: 1.5,
+              display: 'flex',
+              alignItems: 'center',
+              gap: '10px',
             }}
           >
-            <strong style={{ color: '#F0EEE9', display: 'block', marginBottom: '4px' }}>
-              Doble blindaje en tu Galaxy S25 Ultra:
-            </strong>
-            1. <strong>Hoy mismo (One UI):</strong> en <em>Ajustes del teléfono → Modos y Rutinas → Modo Trabajo/Enfoque → Restringir uso de aplicaciones</em> seleccioná Instagram y TikTok. Así tu S25 Ultra las pone en gris mientras estás en sesión.
-            <br />
-            2. <strong>En la etapa APK nativa:</strong> cuando empaquetemos la APK, podremos activar el interceptor nativo de Android para que si tocás Instagram se abra automáticamente esta pantalla negra encima.
+            <span style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
+              Volumen
+            </span>
+            <input
+              id="slider-ambient-volume"
+              type="range"
+              min={0.1}
+              max={1}
+              step={0.05}
+              value={soundVolume}
+              onChange={(e) => handleVolumeChange(Number(e.target.value))}
+              style={{ flex: 1, accentColor: 'var(--slate)' }}
+            />
           </div>
         )}
       </section>
 
-      {/* 2. ESCUDO ANTI-SCROLL + RAÍZ DEL IMPULSO */}
+      {/* 3. ESCUDO ANTI-SCROLL + RAÍZ DEL IMPULSO */}
       <section className="nordic-card" aria-label="Pausa consciente anti-scroll">
         <div className="section-header" style={{ alignItems: 'center' }}>
           <h2
@@ -611,7 +798,11 @@ export const CalmaView: React.FC<CalmaViewProps> = ({
                 className={`filter-pill ${
                   selectedTrigger === tKey ? 'active' : ''
                 }`}
-                style={{ textAlign: 'center', padding: '7px 8px', fontSize: '0.75rem' }}
+                style={{
+                  textAlign: 'center',
+                  padding: '7px 8px',
+                  fontSize: '0.75rem',
+                }}
               >
                 {SCROLL_TRIGGER_LABELS[tKey]}
               </button>
@@ -714,7 +905,7 @@ export const CalmaView: React.FC<CalmaViewProps> = ({
         )}
       </section>
 
-      {/* 3. MAPA DE GATILLOS: REGLAS "SI PASA X -> HAGO Y" */}
+      {/* 4. MAPA DE GATILLOS: REGLAS "SI X -> HAGO Y" */}
       <section className="nordic-card" aria-label="Reglas anti-scroll">
         <div className="section-header" style={{ alignItems: 'center' }}>
           <h2 className="section-title" style={{ whiteSpace: 'nowrap' }}>
@@ -898,7 +1089,7 @@ export const CalmaView: React.FC<CalmaViewProps> = ({
         </div>
       </section>
 
-      {/* 4. TEMPORIZADOR DE ENFOQUE SILENCIOSO */}
+      {/* 5. TEMPORIZADOR DE ENFOQUE SILENCIOSO */}
       <section className="nordic-card" aria-label="Temporizador de enfoque">
         <div className="section-header">
           <h2 className="section-title">Temporizador sin ruido</h2>
@@ -1032,7 +1223,14 @@ export const CalmaView: React.FC<CalmaViewProps> = ({
           aria-modal="true"
           aria-label="Modo bloqueo negro de foco activo"
         >
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px' }}>
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: '10px',
+            }}
+          >
             <div
               style={{
                 display: 'inline-flex',
@@ -1050,10 +1248,18 @@ export const CalmaView: React.FC<CalmaViewProps> = ({
               }}
             >
               <Lock size={12} />
-              Modo Bloqueo de Foco
+              {nativeAccessibilityEnabled
+                ? 'Escudo Android Activo'
+                : 'Modo Bloqueo de Foco'}
             </div>
 
-            <div style={{ fontSize: '0.82rem', color: '#7D858E', maxWidth: '300px' }}>
+            <div
+              style={{
+                fontSize: '0.82rem',
+                color: '#7D858E',
+                maxWidth: '300px',
+              }}
+            >
               Fuera de alcance:{' '}
               <strong style={{ color: '#D6D4CE' }}>
                 {selectedApps.join(' • ')}
@@ -1108,12 +1314,42 @@ export const CalmaView: React.FC<CalmaViewProps> = ({
             >
               “Porque no nos ha dado Dios espíritu de cobardía, sino de poder, de amor y de dominio propio.”
             </p>
-            <div style={{ fontSize: '0.73rem', color: '#5D646C', marginTop: '6px' }}>
-              2 Timoteo 1:7 • Dejá el teléfono boca abajo o seguí con tu meta real.
+            <div
+              style={{
+                fontSize: '0.73rem',
+                color: '#5D646C',
+                marginTop: '6px',
+                marginBottom: '18px',
+              }}
+            >
+              2 Timoteo 1:7
+            </div>
+
+            {/* Selector rápido de sonido ambiental dentro del Bloqueo Negro */}
+            <div style={{ display: 'flex', justifyContent: 'center', gap: '6px', flexWrap: 'wrap' }}>
+              {SOUND_KEYS.map((sKey) => (
+                <button
+                  key={sKey}
+                  type="button"
+                  onClick={() => handleSelectAmbientSound(sKey)}
+                  className={`focus-chip ${ambientSound === sKey ? 'selected' : ''}`}
+                  style={{ fontSize: '0.71rem', padding: '5px 10px' }}
+                >
+                  {AMBIENT_SOUND_LABELS[sKey]}
+                </button>
+              ))}
             </div>
           </div>
 
-          <div style={{ width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
+          <div
+            style={{
+              width: '100%',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: '8px',
+            }}
+          >
             <button
               id="btn-hold-unlock-focus"
               type="button"

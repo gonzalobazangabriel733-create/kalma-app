@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { kalmaNative } from '../native/kalmaNative';
 
 export type SensorStatus =
   | 'idle'
   | 'requesting'
   | 'listening'
+  | 'native_hardware'
   | 'denied'
   | 'unsupported';
 
@@ -31,19 +33,27 @@ declare global {
 
 interface UsePedometerOptions {
   onStepsDetected: (deltaSteps: number) => void;
+  onHardwareStepsSynced?: (exactStepsToday: number) => void;
 }
 
-export function usePedometer({ onStepsDetected }: UsePedometerOptions) {
+export function usePedometer({
+  onStepsDetected,
+  onHardwareStepsSynced,
+}: UsePedometerOptions) {
   const [status, setStatus] = useState<SensorStatus>('idle');
   const [keepAwake, setKeepAwake] = useState(false);
   const [statusHint, setStatusHint] = useState<string>('');
 
   const onStepsRef = useRef(onStepsDetected);
+  const onHardwareSyncRef = useRef(onHardwareStepsSynced);
   useEffect(() => {
     onStepsRef.current = onStepsDetected;
   }, [onStepsDetected]);
+  useEffect(() => {
+    onHardwareSyncRef.current = onHardwareStepsSynced;
+  }, [onHardwareStepsSynced]);
 
-  // Biomechanical gait filter state
+  // Biomechanical gait filter state (for web/PWA fallback)
   const gravityRef = useRef<{ x: number; y: number; z: number } | null>(null);
   const smoothBufferRef = useRef<number[]>([]);
   const aboveThresholdRef = useRef(false);
@@ -53,6 +63,45 @@ export function usePedometer({ onStepsDetected }: UsePedometerOptions) {
 
   const genericSensorRef = useRef<GenericAccelerometer | null>(null);
   const wakeLockRef = useRef<WakeLockSentinel | null>(null);
+
+  // Auto-sync real Android hardware step counter coprocessor when running inside the S25 Ultra APK
+  const syncNativeHardwareSteps = useCallback(async () => {
+    if (!kalmaNative.isNative()) return false;
+    const perms = await kalmaNative.getPermissionStatus();
+    if (!perms.activityRecognition || !perms.hardwareStepSensorAvailable) {
+      return false;
+    }
+    const reading = await kalmaNative.getHardwareStepsToday();
+    if (reading && reading.sensorAvailable) {
+      setStatus('native_hardware');
+      setStatusHint(
+        'Podómetro hardware 24/7 activo: cuenta pasos incluso con la app cerrada.'
+      );
+      if (reading.steps > 0 && onHardwareSyncRef.current) {
+        onHardwareSyncRef.current(reading.steps);
+      }
+      return true;
+    }
+    return false;
+  }, []);
+
+  useEffect(() => {
+    if (!kalmaNative.isNative()) return;
+    void syncNativeHardwareSteps();
+    const interval = window.setInterval(() => {
+      void syncNativeHardwareSteps();
+    }, 6000);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void syncNativeHardwareSteps();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [syncNativeHardwareSteps]);
 
   const processAccelerationSample = useCallback(
     (ax: number, ay: number, az: number, isLinearOnly: boolean) => {
@@ -83,11 +132,10 @@ export function usePedometer({ onStepsDetected }: UsePedometerOptions) {
       if (buf.length > 4) buf.shift();
       const smoothed = buf.reduce((acc, v) => acc + v, 0) / buf.length;
 
-      // Walking step cadence thresholds (m/s^2)
       const UPPER_THRESHOLD = 1.45;
       const LOWER_RESET = 0.85;
-      const MIN_STEP_INTERVAL_MS = 310; // ~193 spm max
-      const MAX_RHYTHM_GAP_MS = 2200; // 2 consecutive steps within 2.2s confirms real walking
+      const MIN_STEP_INTERVAL_MS = 310;
+      const MAX_RHYTHM_GAP_MS = 2200;
 
       const now = performance.now();
 
@@ -104,7 +152,6 @@ export function usePedometer({ onStepsDetected }: UsePedometerOptions) {
               onStepsRef.current(1);
             }
           } else {
-            // Buffer first isolated jolt until a second rhythmic step confirms walking
             pendingFirstStepRef.current = true;
           }
           lastStepTimeRef.current = now;
@@ -121,7 +168,7 @@ export function usePedometer({ onStepsDetected }: UsePedometerOptions) {
       try {
         await wakeLockRef.current.release();
       } catch {
-        // Ignore wake lock release error
+        // Ignore
       }
       wakeLockRef.current = null;
     }
@@ -132,7 +179,7 @@ export function usePedometer({ onStepsDetected }: UsePedometerOptions) {
       try {
         wakeLockRef.current = await navigator.wakeLock.request('screen');
       } catch {
-        // Wake lock optional if battery saver blocks it
+        // Optional
       }
     }
   }, []);
@@ -155,12 +202,28 @@ export function usePedometer({ onStepsDetected }: UsePedometerOptions) {
   const startPedometer = useCallback(async () => {
     setStatus('requesting');
     setStatusHint('');
+
+    // 0. Native Android APK path (Hardware TYPE_STEP_COUNTER + ACTIVITY_RECOGNITION)
+    if (kalmaNative.isNative()) {
+      const granted = await kalmaNative.requestStepPermission();
+      if (!granted) {
+        setStatus('denied');
+        setStatusHint(
+          'Permiso de Actividad Física denegado. Habilitalo en Ajustes → Apps → Kalma → Permisos.'
+        );
+        return false;
+      }
+      const ok = await syncNativeHardwareSteps();
+      if (ok) return true;
+      // Fallback to accelerometer if a device lacks hardware step counter
+    }
+
     sampleReceivedRef.current = false;
     gravityRef.current = null;
     smoothBufferRef.current = [];
     pendingFirstStepRef.current = false;
 
-    // 1. iOS / WebKit explicit motion permission prompt (must run inside click gesture)
+    // 1. iOS / WebKit explicit motion permission prompt
     const Dme = (
       typeof DeviceMotionEvent !== 'undefined' ? DeviceMotionEvent : undefined
     ) as unknown as DeviceMotionEventWithPermission | undefined;
@@ -184,8 +247,11 @@ export function usePedometer({ onStepsDetected }: UsePedometerOptions) {
       }
     }
 
-    // 2. Chromium / Android (Samsung Galaxy S25 Ultra Chrome & Samsung Internet) Permissions API check
-    if (navigator.permissions && typeof navigator.permissions.query === 'function') {
+    // 2. Chromium / Android Permissions API check
+    if (
+      navigator.permissions &&
+      typeof navigator.permissions.query === 'function'
+    ) {
       try {
         const perm = await navigator.permissions.query({
           name: 'accelerometer' as PermissionName,
@@ -198,11 +264,11 @@ export function usePedometer({ onStepsDetected }: UsePedometerOptions) {
           return false;
         }
       } catch {
-        // Browser doesn't support querying 'accelerometer' by name; proceed to attach sensor
+        // Proceed to sensor attach
       }
     }
 
-    // 3. Try Chromium Generic Sensor API (LinearAccelerationSensor / Accelerometer) if available
+    // 3. Chromium Generic Sensor API
     let usingGenericSensor = false;
     const SensorCtor = window.LinearAccelerationSensor || window.Accelerometer;
     const isLinear = Boolean(window.LinearAccelerationSensor);
@@ -218,9 +284,7 @@ export function usePedometer({ onStepsDetected }: UsePedometerOptions) {
             isLinear
           );
         });
-        sensor.addEventListener('error', () => {
-          // Fallback to window devicemotion listener automatically
-        });
+        sensor.addEventListener('error', () => {});
         sensor.start();
         genericSensorRef.current = sensor;
         usingGenericSensor = true;
@@ -239,14 +303,12 @@ export function usePedometer({ onStepsDetected }: UsePedometerOptions) {
 
     setStatus('listening');
     return true;
-  }, [processAccelerationSample]);
+  }, [processAccelerationSample, syncNativeHardwareSteps]);
 
-  // Attach fallback devicemotion event listener whenever status === 'listening' and Generic Sensor isn't emitting
   useEffect(() => {
     if (status !== 'listening') return;
 
     const handleMotion = (event: DeviceMotionEvent) => {
-      // Skip duplicate processing if Generic Sensor API is already actively delivering samples
       if (genericSensorRef.current && sampleReceivedRef.current) return;
 
       const lin = event.acceleration;
@@ -306,5 +368,6 @@ export function usePedometer({ onStepsDetected }: UsePedometerOptions) {
     startPedometer,
     stopPedometer,
     toggleKeepAwake,
+    syncNativeHardwareSteps,
   };
 }
